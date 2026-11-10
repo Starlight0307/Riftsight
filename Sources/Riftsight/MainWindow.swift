@@ -316,6 +316,7 @@ struct TFTView: View {
                             else { Text(String(key.split(separator: "_").last?.prefix(2) ?? "?")).font(.system(size: 10)).frame(width: 34, height: 34).background(Theme.line, in: RoundedRectangle(cornerRadius: 7)) }
                         }
                         .overlay(RoundedRectangle(cornerRadius: 7).stroke(u["isCore"] as? Bool == true ? Color.yellow : .clear, lineWidth: 2))
+                        .tftInfo(key, items: (u["items"] as? [Any] ?? []).compactMap { $0 as? String })
                     }
                 }
             }
@@ -366,6 +367,7 @@ extension TFTView {
                         HStack(spacing: 8) {
                             Icon(url: u.icon ?? dd.tftUnit(u.key), size: 30)
                                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(TFTBoard.costColor(u.cost ?? dd.tftCost[u.key]), lineWidth: 2))
+                                .tftInfo(u.key, items: u.items)
                             Text(dd.tftNames[u.key] ?? u.key).font(.system(size: 12, weight: .bold)).frame(width: 70, alignment: .leading)
                             ForEach(Array(u.items.enumerated()), id: \.offset) { _, i in
                                 Icon(url: dd.tftItems[i]?.icon, size: 26).help(dd.tftItems[i]?.name ?? i)

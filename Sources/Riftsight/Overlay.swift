@@ -468,6 +468,7 @@ struct TFTBoard: View {
             if let u {
                 Icon(url: u.icon ?? dd.tftUnit(u.key), size: cell * 0.86)
                     .clipShape(Hex())
+                    .tftInfo(u.key, items: u.items)
                     .overlay(Hex().stroke(Self.costColor(u.cost ?? dd.tftCost[u.key]), lineWidth: 2))
                     .frame(maxHeight: .infinity, alignment: .center)
                 if u.stars > 1 {
@@ -537,5 +538,88 @@ struct Hex: Shape {
             p.addLine(to: CGPoint(x: w / 2, y: h)); p.addLine(to: CGPoint(x: 0, y: h * 0.75)); p.addLine(to: CGPoint(x: 0, y: h * 0.25))
             p.closeSubpath()
         }
+    }
+}
+
+// TFT 챔피언에 마우스를 올리면 뜨는 정보 카드 (코스트·시너지·스킬·스탯·이 덱 추천 아이템)
+final class HoverFlag: ObservableObject { @Published var on = false }
+
+struct TFTInfoHover: ViewModifier {
+    let key: String, items: [String]
+    @StateObject private var h = HoverFlag()
+    func body(content: Content) -> some View {
+        content.onHover { h.on = $0 }
+            .popover(isPresented: $h.on, arrowEdge: .trailing) { TFTChampCard(key: key, items: items) }
+    }
+}
+
+extension View {
+    func tftInfo(_ key: String, items: [String] = []) -> some View { modifier(TFTInfoHover(key: key, items: items)) }
+}
+
+struct TFTChampCard: View {
+    let key: String, items: [String]
+    @ObservedObject private var dd = DDragon.shared
+
+    // CDragon 설명은 <태그>·%i:아이콘%·@변수@ 가 섞여 있고 변수 값은 비어 와서 수치는 "?" 로 둔다
+    static func clean(_ s: String) -> String {
+        s.replacingOccurrences(of: "\r\\n", with: "\n").replacingOccurrences(of: "<br>", with: "\n")
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "%i:[^%]+%", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "@[^@]+@", with: "?", options: .regularExpression)
+    }
+
+    var body: some View {
+        let c = dd.tftChamps[key] ?? [:]
+        let cost = c["cost"] as? Int ?? dd.tftCost[key]
+        let ab = c["ability"] as? [String: Any] ?? [:]
+        let st = c["stats"] as? [String: Any] ?? [:]
+        func n(_ k: String, _ f: String = "%.0f") -> String { (st[k] as? Double).map { String(format: f, $0) } ?? "-" }
+        let stats = [("체력", n("hp")), ("공격력", n("damage")), ("방어력", n("armor")), ("마법 저항력", n("magicResist")),
+                     ("공격 속도", n("attackSpeed", "%.2f")), ("사거리", n("range")), ("마나", "\(n("initialMana"))/\(n("mana"))")]
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Icon(url: dd.tftUnit(key), size: 44)
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(TFTBoard.costColor(cost), lineWidth: 2))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(dd.tftNames[key] ?? key).font(.system(size: 15, weight: .bold))
+                    HStack(spacing: 6) {
+                        if let cost { Text("\(cost)골드").font(.system(size: 11, weight: .bold)).foregroundStyle(TFTBoard.costColor(cost)) }
+                        ForEach(c["traits"] as? [String] ?? [], id: \.self) { t in
+                            HStack(spacing: 3) {
+                                Icon(url: dd.tftTraits[AugmentOCR.norm(t)].flatMap(dd.tftTraitIcon), size: 14)
+                                Text(t).font(.system(size: 11))
+                            }
+                        }
+                    }
+                }
+            }
+            if let name = ab["name"] as? String {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.system(size: 12, weight: .bold)).foregroundStyle(OV.teal)
+                    Text(Self.clean(ab["desc"] as? String ?? "")).font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if !st.isEmpty {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 4) {
+                    ForEach(stats, id: \.0) { t, v in
+                        HStack { Text(t).foregroundStyle(OV.sub); Spacer(); Text(v).bold() }.font(.system(size: 11))
+                    }
+                }
+            }
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("추천 아이템").font(.system(size: 11, weight: .bold)).foregroundStyle(OV.sub)
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, i in
+                        HStack(spacing: 6) { Icon(url: dd.tftItems[i]?.icon, size: 22); Text(dd.tftItems[i]?.name ?? i).font(.system(size: 11)) }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+        .background(OV.bg)
+        .environment(\.colorScheme, .dark)
     }
 }

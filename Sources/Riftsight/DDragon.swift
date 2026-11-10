@@ -77,6 +77,7 @@ import Foundation
     private(set) var tftNames: [String: String] = [:]  // TFT 유닛·시너지 키(DA_18_Solar) → 한글 이름(햇빛)
     private(set) var tftTraits: [String: String] = [:] // 공백 뺀 한글 시너지 이름 → 키 (화면 글자와 맞추기용)
     func tftUnit(_ key: String) -> URL? { tftIcons[key] }
+    private(set) var tftChamps: [String: [String: Any]] = [:]  // TFT 유닛 키 → CDragon 챔피언 원본(스킬·스탯·시너지, 마우스 올림 카드용)
 
     // 원본이 24MB 라 하루 한 번만 받아 Application Support 에 캐시
     func loadTFT() async {
@@ -112,6 +113,7 @@ import Foundation
             for c in set["champions"] as? [[String: Any]] ?? [] {
                 guard let k = c["apiName"] as? String, let tile = c["tileIcon"] as? String, !tile.isEmpty else { continue }
                 out[k] = png(tile)
+                tftChamps[k] = c
             }
         }
         tftIcons = out
