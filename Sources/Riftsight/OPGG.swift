@@ -198,11 +198,30 @@ enum OPGG {
     // 페이지 스크립트 안 {"key":"DA_..","opTier":"A"} → [apiName: 등급]
     // 새 시즌은 Community Dragon 보다 OP.GG 에 먼저 올라오므로, 덱 페이지 안 유닛·시너지·아이템 이름·그림을 대신 쓴다 (비공식)
     // 결과: 키 → (종류 tft-champion·tft-trait·tft-item, 한글 이름, 그림 주소, 코스트)
-    static func tftMeta() async -> [String: (kind: String, name: String, image: URL, cost: Int?)] {
+    static func compsPage() async -> String {
         var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps")!)
         req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
-        let html = (try? await URLSession.shared.data(for: req)).flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
-        return parseTFTMeta(html)
+        return (try? await URLSession.shared.data(for: req)).flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
+    }
+
+    // 시너지 표: 키 → 단계 개수(3·5·7…)와 속한 챔피언 (상점 시너지 추천용). 같은 페이지 안 levels·champions 가 있는 traits 배열
+    static func parseTraitTable(_ html: String) -> [String: (levels: [Int], champions: [String])] {
+        let text = unescape(html)
+        var from = text.startIndex
+        while let r = text.range(of: "\"traits\":[{\"key\"", range: from..<text.endIndex) {
+            from = r.upperBound
+            guard let list = embedded(String(text[r.lowerBound...]), after: "\"traits\":") as? [[String: Any]],
+                  list.first?["champions"] is [Any] else { continue }  // 앞쪽엔 champions 가 "$81:…" 참조 글자인 사본이 있음
+            var out: [String: (levels: [Int], champions: [String])] = [:]
+            for t in list {
+                guard let k = t["key"] as? String, out[k] == nil else { continue }  // 같은 키가 뒤에 또 나옴(다른 뜻의 champions) → 첫 것만
+                let lv = (t["levels"] as? [[String: Any]] ?? []).compactMap { $0["count"] as? Int }.sorted()
+                let ch = (t["champions"] as? [Any] ?? []).compactMap { ($0 as? String) ?? (($0 as? [String: Any])?["key"] as? String) }
+                out[k] = (lv, ch)
+            }
+            return out
+        }
+        return [:]
     }
 
     static func parseTFTMeta(_ html: String) -> [String: (kind: String, name: String, image: URL, cost: Int?)] {
@@ -431,6 +450,8 @@ enum OPGG {
         assert(g == ["DA_A": "OP", "DA_B": "C"], "parseAugmentGrades \(g)")
         let t = parseTFTMeta(#"{\"key\":\"DA_Annie19\",\"name\":\"애니\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-champion/tiles/annie.jpg\",\"splashImageUrl\":\"https://x/a.webp\",\"cost\":2,\"ability\":{}} {\"key\":\"DA_Jazz19\",\"name\":\"재즈\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-trait/jazz.svg\",\"description\":\"\"} {\"key\":\"DA_Annie19\",\"name\":\"애니\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-champion/tiles/annie.jpg\"}"#)
         assert(t["DA_Annie19"]?.name == "애니" && t["DA_Annie19"]?.cost == 2 && t["DA_Annie19"]?.kind == "tft-champion" && t["DA_Jazz19"]?.kind == "tft-trait", "parseTFTMeta \(t)")
+        let tt = parseTraitTable(#"{\"traits\":[{\"key\":\"X\",\"name\":\"x\"}],\"z\":{\"traits\":[{\"key\":\"IS\",\"champions\":\"$81:x\"}]},\"y\":{\"traits\":[{\"key\":\"IS\",\"levels\":[{\"count\":5},{\"count\":3}],\"champions\":[\"A\",{\"key\":\"B\"}]}]}}"#)
+        assert(tt["IS"]?.levels == [3, 5] && tt["IS"]?.champions == ["A", "B"] && tt["X"] == nil, "parseTraitTable \(tt)")
         let ib = parseItemBuilds(#"{"data":[{"characterId":"A","itemNames":["X","Y","Z"],"itemCount":5,"avgPlacement":4.2,"top4Rate":0.5},{"characterId":"A","itemNames":["P","Q","R"],"itemCount":9,"avgPlacement":3.9,"top4Rate":0.6}]}"#)
         assert(ib.map(\.items) == [["P", "Q", "R"], ["X", "Y", "Z"]], "parseItemBuilds")
         let w = parseWebComps(#"x \"tables\":{\"champions\":[{\"key\":\"DA_Annie19\"},{\"key\":\"DA_Tibbers19\"}],\"items\":[{\"key\":\"DA_IE\"}],\"traits\":[{\"key\":\"DA_Jazz19\"}]},\"x\":1 \"comps\":[{\"id\":\"c1\",\"name\":\"애니 [덱]\",\"stats\":{\"tier\":\"OP\",\"avgPlacement\":3.82},\"difficulty\":1,\"isReroll\":true,\"strategyLevel\":6,\"units\":[{\"champion\":1,\"items\":[0],\"star\":3,\"cell\":null}],\"traits\":[{\"count\":2,\"style\":2,\"trait\":0}]}]"#)

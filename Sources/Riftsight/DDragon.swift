@@ -83,6 +83,14 @@ import Foundation
         tftBuilds[key] = []  // 실패해도 다시 묻지 않음 (shortcut: 앱을 다시 켜야 새로 받음)
         tftBuilds[key] = await OPGG.itemBuilds(key)
     }
+    private(set) var tftTraitLevels: [String: [Int]] = [:]    // 시너지 키 → 단계 개수 (OP.GG)
+    private(set) var tftChampTraits: [String: [String]] = [:] // 지금 시즌 챔피언 키 → 시너지 키 (OP.GG, 상점 이름 맞추기에도 씀)
+    func tftChampKey(_ name: String) -> String? {
+        if champByName.isEmpty { champByName = Dictionary(tftChampTraits.keys.compactMap { k in tftNames[k].map { (AugmentOCR.norm($0), k) } }, uniquingKeysWith: { a, _ in a }) }
+        return champByName[AugmentOCR.norm(name)]
+    }
+    private var champByName: [String: String] = [:]
+    func traitKey(_ s: String) -> String? { tftTraits[TFTShop.loose(s)] }
     private(set) var tftChamps: [String: [String: Any]] = [:]  // TFT 유닛 키 → CDragon 챔피언 원본(스킬·스탯·시너지, 마우스 올림 카드용)
 
     // 원본이 24MB 라 하루 한 번만 받아 Application Support 에 캐시
@@ -110,7 +118,7 @@ import Foundation
         // 숫자 순서로 돌아 같은 이름이면 최신 시즌 키가 남게 한다
         for set in sets.sorted(by: { (Int($0.key) ?? 0) < (Int($1.key) ?? 0) }).map(\.value) {
             for t in set["traits"] as? [[String: Any]] ?? [] {
-                if let k = t["apiName"] as? String, let n = t["name"] as? String { tftNames[k] = n; tftTraits[AugmentOCR.norm(n)] = k }
+                if let k = t["apiName"] as? String, let n = t["name"] as? String { tftNames[k] = n; tftTraits[TFTShop.loose(n)] = k }
                 if let k = t["apiName"] as? String, let ic = t["icon"] as? String { tftTraitIcons[k] = png(ic) }
             }
             for c in set["champions"] as? [[String: Any]] ?? [] {
@@ -123,10 +131,15 @@ import Foundation
             }
         }
         // CDragon 에 아직 없는 새 시즌 키(예: DA_Annie19)는 OP.GG 페이지로 채운다. 스킬 카드(tftChamps)는 CDragon 이 올라와야 나옴
-        for (k, m) in await OPGG.tftMeta() where tftNames[k] == nil && tftItems[k] == nil {
+        let page = await OPGG.compsPage()
+        for (k, t) in OPGG.parseTraitTable(page) {
+            tftTraitLevels[k] = t.levels
+            for c in t.champions { tftChampTraits[c, default: []].append(k) }
+        }
+        for (k, m) in OPGG.parseTFTMeta(page) where tftNames[k] == nil && tftItems[k] == nil {
             switch m.kind {
             case "tft-champion": tftNames[k] = m.name; tftCost[k] = m.cost; out[k] = m.image
-            case "tft-trait": tftNames[k] = m.name; tftTraits[AugmentOCR.norm(m.name)] = k; tftTraitIcons[k] = m.image
+            case "tft-trait": tftNames[k] = m.name; tftTraits[TFTShop.loose(m.name)] = k; tftTraitIcons[k] = m.image
             default: tftItems[k] = (m.name, m.image)
             }
         }

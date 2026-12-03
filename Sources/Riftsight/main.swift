@@ -3,6 +3,7 @@ import SwiftUI
 
 if CommandLine.arguments.contains("--selftest") {
     OPGG.selfTest()
+    TFTShop.selfTest()
     AugmentOCR.selfTest()
     League.selfTest()
     Updater.selfTest()
@@ -18,7 +19,9 @@ if CommandLine.arguments.contains("--selftest") {
     @Published var deckListOpen = false
     @Published var deckList: [[String: Any]] = []  // 덱 정보 창 이름을 누르면 펼치는 메타 덱 목록
     @Published var pinnedDeck: String?     // 눌러 고른 덱 id, nil 이면 자동(가까운 덱·1위 덱)
-    @Published var tftDeck: (name: String, stage: String, units: [TFTBoard.Unit], traits: [TFTBoard.Trait], deck: [String: Any])?  // TFT 덱 정보 창 배치도
+    @Published var shop: [TFTShop.Card] = []  // TFT 상점 카드 표시 (덱 챔피언·시너지)
+    // boards: 초반·중반·후반 배치 (current = 지금 레벨에 가장 가까운 것)
+    @Published var tftDeck: (name: String, stage: String, units: [TFTBoard.Unit], traits: [TFTBoard.Trait], deck: [String: Any], boards: [(label: String, units: [TFTBoard.Unit], current: Bool)])?  // TFT 덱 정보 창 배치도
 }
 
 // 설정 화면(SettingsView)과 오버레이가 함께 쓰는 값. UserDefaults 에 저장돼 다시 켜도 유지
@@ -210,7 +213,9 @@ enum Pref {
         let g = await League.liveGame()
         // 단독 TFT 앱(Teamfight Tactics.app)은 2999 게임 정보를 열지 않아, 앱이 켜져 있으면 TFT 로 본다 (레벨은 모름)
         let tftApp = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.riotgames.league.teamfighttactics" }
-        if g?.mode == "TFT" || (g == nil && tftApp) {
+        let isTFT = g?.mode == "TFT" || (g == nil && tftApp)
+        if !isTFT { model.shop = [] }
+        if isTFT {
             do {
                 if decks == nil { decks = await OPGG.metaDecks() }
                 model.card = nil
@@ -219,9 +224,10 @@ enum Pref {
                 if rawDecks == nil { rawDecks = await OPGG.rawMetaDecks(); await DDragon.shared.loadTFT() }
                 // 화면 한 번 읽어 증강체와 왼쪽 시너지 목록을 함께 찾는다
                 let lines = scanAugments ? await AugmentOCR.read(excluding: CGWindowID(window.windowNumber)) : []
-                let names = DDragon.shared.tftNames
-                // 시너지 줄은 "3 햇빛"·"햇빛 2/3" 처럼 숫자가 붙어 읽히므로 숫자·/ 를 빼고 이름과 정확히 같을 때만
-                let seen = Set(lines.compactMap { DDragon.shared.tftTraits[AugmentOCR.norm($0.0.filter { !$0.isNumber && $0 != "/" })] })
+                let dd = DDragon.shared, names = dd.tftNames
+                // 왼쪽 시너지 목록에서 내 시너지와 개수 ("5 Ionic Spark", 이름 아래 "1 / 2")
+                let mine = TFTShop.myTraits(lines, key: dd.traitKey)
+                let seen = Set(mine.keys)
                 let advice = OPGG.closestDecks(seen: seen, decks: rawDecks ?? [], name: { names[$0] })
                 model.lines = advice.lines.isEmpty ? (decks ?? []) : advice.lines
                 if model.deckList.isEmpty { model.deckList = rawDecks ?? [] }
@@ -233,7 +239,20 @@ enum Pref {
                     let level = (g?.all["activePlayer"] as? [String: Any])?["level"] as? Int ?? seenLevel
                     let stage = TFTBoard.stage(forLevel: level, buildUp: bu)
                     for u in deck["units"] as? [[String: Any]] ?? [] { if let k = u["key"] as? String { await DDragon.shared.loadBuilds(k) } }
-                    model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck)
+                    // OP.GG 오버레이처럼 초반(레벨 5)·중반(7)·후반(가장 높은 레벨) 배치. 빌드업이 없으면 최종 덱 하나
+                    let lv = bu.keys.sorted()
+                    func near(_ want: Int) -> Int? { lv.min { abs($0 - want) < abs($1 - want) } }
+                    let picks = Array(Set([near(5), near(7), lv.last].compactMap { $0 })).sorted()
+                    let cur = level.flatMap(near)
+                    let boards = picks.isEmpty ? [("최종", TFTBoard.units(deck, stage: "final"), true)]
+                        : picks.enumerated().map { i, l in ("\(picks.count == 3 ? ["초반", "중반", "후반"][i] : "") Lv.\(l)", TFTBoard.units(deck, stage: "\(l)", buildUp: bu), l == cur) }
+                    model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck, boards)
+                    // 상점: 이 덱 챔피언(모든 단계) 테두리, 레벨 8까지는 시너지 배지 (OP.GG 처럼 9부터 숨김)
+                    let deckKeys = Set((deck["units"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String } + bu.values.flatMap { $0.units.map(\.key) })
+                    model.shop = TFTShop.shop(lines, aspect: NSScreen.main.map { $0.frame.width / $0.frame.height } ?? 1.6, champ: dd.tftChampKey).map { s in
+                        TFTShop.Card(key: s.key, box: s.box, gap: s.gap, inDeck: deckKeys.contains(s.key),
+                                     mark: (level ?? 0) >= 9 ? nil : TFTShop.mark(s.key, mine: mine, champTraits: dd.tftChampTraits, levels: dd.tftTraitLevels))
+                    }
                 }
                 model.augments = AugmentOCR.hits(AugmentOCR.tft(), lines)
                 if scanAugments && AugmentOCR.denied { model.lines.append(Self.deniedLine) }

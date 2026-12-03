@@ -104,7 +104,8 @@ enum AugmentOCR {
         denied = content == nil
         guard let content,
               let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else { return [] }
-        let mine = content.windows.filter { $0.windowID == window }
+        // 오버레이 창·정보 창(덱 정보의 챔피언 이름 등)까지 모두 빼야 상점·시너지로 잘못 읽지 않음
+        let mine = content.windows.filter { $0.windowID == window || $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier }
         let cfg = SCStreamConfiguration()
         cfg.width = display.width * 2
         cfg.height = display.height * 2

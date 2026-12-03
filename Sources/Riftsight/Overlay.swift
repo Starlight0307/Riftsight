@@ -27,6 +27,7 @@ struct OverlayView: View {
                 // 가장 좋은 등급(OP > S > A) 하나에 추천 표시
                 let rank = { (t: String) in AugmentOCR.order.firstIndex(of: t) ?? 99 }
                 let best = model.augments.filter { rank($0.tier) <= 2 }.min { rank($0.tier) < rank($1.tier) }
+                ShopMarks(cards: model.shop, size: geo.size)
                 ForEach(model.augments) { a in
                     AugmentBand(hit: a, recommended: a.id == best?.id, scale: scale, width: geo.size.height * 0.29)
                         // shortcut: 카드 위치는 이름 줄에서 화면 높이 비율로 추정(롤 증강체 카드 기준, 3440×1440 에서 잼), TFT 카드는 어긋날 수 있음
@@ -75,52 +76,8 @@ struct PanelsView: View {
                 }
             }
         case "tft":
-            if model.card == nil, let t = model.tftDeck {
-                Panel(title: "덱 정보", scale: scale, opacity: opacity, kind: kind) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4 * scale) {
-                            // 덱 이름을 누르면 메타 덱 목록이 펼쳐지고, 고르면 그 덱을 보여 줌
-                            Button { model.deckListOpen.toggle() } label: {
-                                Text(t.name + (model.deckListOpen ? "  ▴" : "  ▾")).font(.system(size: 12 * scale, weight: .bold)).contentShape(Rectangle())
-                            }.buttonStyle(.plain).help("다른 덱 보기")
-                            DeckBadges(deck: t.deck, scale: scale)
-                        }
-                        Spacer()
-                        Text(TFTBoard.label(t.stage)).font(.system(size: 11 * scale, weight: .bold)).foregroundStyle(OV.teal)
-                        if model.pinnedDeck != nil {
-                            Button { model.pinnedDeck = nil } label: { Text("고른 덱 ✕").font(.system(size: 10 * scale, weight: .bold)) }
-                                .buttonStyle(.plain).help("자동(가까운 덱)으로 돌아가기")
-                        }
-                    }
-                    if model.deckListOpen {
-                        VStack(alignment: .leading, spacing: 3 * scale) {
-                            ForEach(Array(model.deckList.enumerated()), id: \.offset) { _, d in
-                                let id = d["id"] as? String
-                                Button { model.pinnedDeck = id; model.deckListOpen = false } label: {
-                                    HStack(spacing: 6 * scale) {
-                                        Text((d["stat"] as? [String: Any])?["opTier"] as? String ?? "-").font(.system(size: 10 * scale, weight: .heavy))
-                                            .frame(width: 22 * scale).foregroundStyle(OV.teal)
-                                        Text((d["name"] as? [String: Any])?["ko_KR"] as? String ?? "?").font(.system(size: 11 * scale, weight: .medium))
-                                        Spacer(minLength: 8 * scale)
-                                        Text(String(format: "%.2f등", ((d["stat"] as? [String: Any])?["deck"] as? [String: Any])?["avgPlacement"] as? Double ?? 0))
-                                            .font(.system(size: 10 * scale)).foregroundStyle(Color(white: 0.7))
-                                    }
-                                    .padding(.vertical, 2 * scale).padding(.horizontal, 4 * scale)
-                                    .background(id == (t.deck["id"] as? String) ? OV.teal.opacity(0.25) : Color.clear)
-                                    .contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    if let st = (t.deck["stat"] as? [String: Any])?["deck"] as? [String: Any] {
-                        Text(String(format: "%@ · 평균 %.2f등 · 순방 %.0f%% · 1등 %.0f%%",
-                                    (t.deck["stat"] as? [String: Any])?["opTier"] as? String ?? "-",
-                                    st["avgPlacement"] as? Double ?? 0, (st["top4Rate"] as? Double ?? 0) * 100, (st["winRate"] as? Double ?? 0) * 100))
-                            .font(.system(size: 11 * scale, weight: .medium)).foregroundStyle(Color(white: 0.8))
-                    }
-                    TraitRow(traits: t.traits, size: 20 * scale)
-                    TFTBoard(units: t.units, cell: 30 * scale)
-                }
+            if model.card == nil, model.tftDeck != nil {
+                Panel(title: "덱 정보", scale: scale, opacity: opacity, kind: kind, width: 560) { TFTDeckPanel(model: model, scale: scale) }
             }
         default:  // lines: 로딩·TFT 시너지·오류 같은 글줄
             if model.card == nil, !model.lines.isEmpty {
@@ -160,6 +117,7 @@ struct OverlaySettings: View {
 struct Panel<C: View>: View {
     let title: String, scale: Double, opacity: Double
     var kind = ""
+    var width: CGFloat = 300  // 덱 정보(배치도 3개)는 넓게
     @ViewBuilder let content: C
     @AppStorage("overlaySettingsOpen") var settingsOpen = false
     var s: CGFloat { CGFloat(scale) }
@@ -186,7 +144,7 @@ struct Panel<C: View>: View {
             content
         }
         .padding(14 * s)
-        .frame(width: 300 * s, alignment: .leading)
+        .frame(width: width * s, alignment: .leading)
         .background(OV.bg.opacity(opacity), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(OV.stroke))
     }
@@ -631,7 +589,7 @@ struct TFTChampCard: View {
                         if let cost { Text("\(cost)골드").font(.system(size: 11, weight: .bold)).foregroundStyle(TFTBoard.costColor(cost)) }
                         ForEach(c["traits"] as? [String] ?? [], id: \.self) { t in
                             HStack(spacing: 3) {
-                                WebImage(url: dd.tftTraits[AugmentOCR.norm(t)].flatMap(dd.tftTraitIcon)).frame(width: 14, height: 14)
+                                WebImage(url: dd.traitKey(t).flatMap(dd.tftTraitIcon)).frame(width: 14, height: 14)
                                 Text(t).font(.system(size: 11))
                             }
                         }
