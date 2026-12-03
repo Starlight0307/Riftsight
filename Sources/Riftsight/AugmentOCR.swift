@@ -117,11 +117,17 @@ enum AugmentOCR {
         return (req.results ?? []).compactMap { obs in obs.topCandidates(1).first.map { ($0.string, obs.boundingBox) } }
     }
 
-    static func mergeTiers(_ old: String, _ augs: [(name: String, rarity: String)]) -> String {
+    // 직접 적은 등급은 그대로 두고, 나머지는 OP.GG 웹 등급으로 채운다(메모에 OP.GG 표시 → 다음 갱신 때 새 값으로 바뀜)
+    static func mergeTiers(_ old: String, _ augs: [(name: String, rarity: String, grade: String)]) -> String {
         let grades = parseTiers(old)
-        let head = "# 맨 앞 ? 를 S·A·B·C·D 로 바꾸세요. ? 로 남긴 줄은 쓰지 않습니다. # 뒤는 메모.\n"
-        return head + augs.sorted { ($0.rarity, $0.name) < ($1.rarity, $1.name) }
-            .map { "\(grades[$0.name]?.tier ?? "?") \($0.name)  # \($0.rarity)" }.joined(separator: "\n") + "\n"
+        let auto = Set(old.split(separator: "\n").filter { $0.hasSuffix("· OP.GG") }.compactMap { l in
+            grades.keys.first { l.contains(" \($0)  #") } })
+        let head = "# 맨 앞 등급(S·A·B·C·D)을 고치면 그 줄은 직접 정한 등급으로 남습니다(메모의 'OP.GG'를 지우세요). ? 로 남긴 줄은 쓰지 않습니다. # 뒤는 메모.\n"
+        return head + augs.sorted { ($0.rarity, $0.name) < ($1.rarity, $1.name) }.map { a in
+            let web = a.grade == "OP" ? "S" : ["S", "A", "B", "C", "D"].contains(a.grade) ? a.grade : nil  // OP.GG 의 OP 는 S 로
+            if let mine = grades[a.name], !auto.contains(a.name) { return "\(mine.tier) \(a.name)  # \(a.rarity)" }
+            return web.map { "\($0) \(a.name)  # \(a.rarity) · OP.GG" } ?? "? \(a.name)  # \(a.rarity)"
+        }.joined(separator: "\n") + "\n"
     }
 
     static func selfTest() {
@@ -146,9 +152,13 @@ enum AugmentOCR {
         assert(match("대출 선지굽", in: tied) == nil, "가까운 이름이 둘이면 안 고름")
         let p = parseTiers("# 메모\nS 대출 선지급  # 골드\n? 초월\na 빛나는 별\nX 엉뚱\n")
         assert(p.count == 2 && p["대출 선지급"]?.tier == "S" && p["빛나는 별"]?.tier == "A", "parseTiers")
-        let m = mergeTiers("S 대출 선지급\nA 사라진 증강체\n", [("대출 선지급", "골드"), ("새 증강체", "실버")])
-        assert(m.contains("S 대출 선지급  # 골드") && m.contains("? 새 증강체  # 실버") && !m.contains("사라진"), "mergeTiers")
-        assert(mergeTiers(m, [("대출 선지급", "골드"), ("새 증강체", "실버")]) == m, "같은 목록이면 그대로")
+        let m = mergeTiers("S 대출 선지급\nA 사라진 증강체\n", [("대출 선지급", "골드", "C"), ("새 증강체", "실버", ""), ("최고", "프리즘", "OP")])
+        assert(m.contains("S 대출 선지급  # 골드\n") && m.contains("? 새 증강체  # 실버") && !m.contains("사라진"), "직접 정한 등급 유지")
+        assert(m.contains("S 최고  # 프리즘 · OP.GG"), "OP 는 S")
+        assert(mergeTiers(m, [("대출 선지급", "골드", "C"), ("새 증강체", "실버", ""), ("최고", "프리즘", "OP")]) == m, "같은 목록이면 그대로")
+        let m2 = mergeTiers(m, [("대출 선지급", "골드", "C"), ("새 증강체", "실버", "B"), ("최고", "프리즘", "A")])
+        assert(m2.contains("A 최고  # 프리즘 · OP.GG") && m2.contains("B 새 증강체  # 실버 · OP.GG") && m2.contains("S 대출 선지급  # 골드\n"), "자동 등급은 새 값으로")
+        assert(parseTiers(m2)["최고"]?.tier == "A", "메모 붙은 줄도 읽힘")
         print("AugmentOCR.match self-test OK")
     }
 }

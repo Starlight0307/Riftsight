@@ -176,17 +176,34 @@ enum OPGG {
     }
 
     // TFT 증강체 이름과 희귀도 (등급표 양식 만들기용)
-    static func tftAugments() async -> [(name: String, rarity: String)] {
+    // grade = OP.GG 웹 증강체 페이지의 등급(OP·S·A·B·C). 페이지를 못 읽으면 빈 값 → 등급표에 ? 로 남음
+    static func tftAugments() async -> [(name: String, rarity: String, grade: String)] {
         guard let text = await call("tft_list_augments", ["lang": "ko_KR"]),
               let j = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let headers = j["headers"] as? [String], let rows = j["rows"] as? [[Any]],
-              let ni = headers.firstIndex(of: "name"), let ti = headers.firstIndex(of: "tier") else { return [] }
+              let ni = headers.firstIndex(of: "name"), let ti = headers.firstIndex(of: "tier"),
+              let ai = headers.firstIndex(of: "apiName") else { return [] }
         let ko = ["silver": "실버", "gold": "골드", "prism": "프리즘"]
+        var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/augments")!)
+        req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
+        let html = (try? await URLSession.shared.data(for: req)).flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
+        let grades = parseAugmentGrades(html)
         var seen = Set<String>()  // 같은 이름이 여러 번 나옴
         return rows.compactMap { r in
             guard let n = r[ni] as? String, seen.insert(n).inserted else { return nil }
-            return (n, ko[r[ti] as? String ?? ""] ?? "")
+            return (n, ko[r[ti] as? String ?? ""] ?? "", grades[r[ai] as? String ?? ""] ?? "")
         }
+    }
+
+    // 페이지 스크립트 안 {"key":"DA_..","opTier":"A"} → [apiName: 등급]
+    static func parseAugmentGrades(_ html: String) -> [String: String] {
+        let text = html.replacingOccurrences(of: "\\\"", with: "\"")
+        let re = try! NSRegularExpression(pattern: #""key":"([^"]+)","opTier":"([A-Z]+)""#)
+        var out: [String: String] = [:]
+        for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            out[String(text[Range(m.range(at: 1), in: text)!])] = String(text[Range(m.range(at: 2), in: text)!])
+        }
+        return out
     }
 
     // 라인별 챔피언 티어: [{champion(한글), tier, rank, win_rate, pick_rate, ban_rate}]
@@ -326,6 +343,8 @@ enum OPGG {
     }
 
     static func selfTest() {
+        let g = parseAugmentGrades(#"x \"augments\":[{\"key\":\"DA_A\",\"opTier\":\"OP\",\"sourceVersion\":\"19.1\"},{\"key\":\"DA_B\",\"opTier\":\"C\"}]"#)
+        assert(g == ["DA_A": "OP", "DA_B": "C"], "parseAugmentGrades \(g)")
         let sample = """
         class LolGetChampionAnalysis: data
         class Data: summary,core_items,runes
