@@ -79,7 +79,10 @@ struct PanelsView: View {
                 Panel(title: "덱 정보", scale: scale, opacity: opacity, kind: kind) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4 * scale) {
-                            Text(t.name).font(.system(size: 12 * scale, weight: .bold))
+                            // 덱 이름을 누르면 메타 덱 목록이 펼쳐지고, 고르면 그 덱을 보여 줌
+                            Button { model.deckListOpen.toggle() } label: {
+                                Text(t.name + (model.deckListOpen ? "  ▴" : "  ▾")).font(.system(size: 12 * scale, weight: .bold)).contentShape(Rectangle())
+                            }.buttonStyle(.plain).help("다른 덱 보기")
                             DeckBadges(deck: t.deck, scale: scale)
                         }
                         Spacer()
@@ -87,6 +90,26 @@ struct PanelsView: View {
                         if model.pinnedDeck != nil {
                             Button { model.pinnedDeck = nil } label: { Text("고른 덱 ✕").font(.system(size: 10 * scale, weight: .bold)) }
                                 .buttonStyle(.plain).help("자동(가까운 덱)으로 돌아가기")
+                        }
+                    }
+                    if model.deckListOpen {
+                        VStack(alignment: .leading, spacing: 3 * scale) {
+                            ForEach(Array(model.deckList.enumerated()), id: \.offset) { _, d in
+                                let id = d["id"] as? String
+                                Button { model.pinnedDeck = id; model.deckListOpen = false } label: {
+                                    HStack(spacing: 6 * scale) {
+                                        Text((d["stat"] as? [String: Any])?["opTier"] as? String ?? "-").font(.system(size: 10 * scale, weight: .heavy))
+                                            .frame(width: 22 * scale).foregroundStyle(OV.teal)
+                                        Text((d["name"] as? [String: Any])?["ko_KR"] as? String ?? "?").font(.system(size: 11 * scale, weight: .medium))
+                                        Spacer(minLength: 8 * scale)
+                                        Text(String(format: "%.2f등", ((d["stat"] as? [String: Any])?["deck"] as? [String: Any])?["avgPlacement"] as? Double ?? 0))
+                                            .font(.system(size: 10 * scale)).foregroundStyle(Color(white: 0.7))
+                                    }
+                                    .padding(.vertical, 2 * scale).padding(.horizontal, 4 * scale)
+                                    .background(id == (t.deck["id"] as? String) ? OV.teal.opacity(0.25) : Color.clear)
+                                    .contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            }
                         }
                     }
                     if let st = (t.deck["stat"] as? [String: Any])?["deck"] as? [String: Any] {
@@ -103,18 +126,7 @@ struct PanelsView: View {
             if model.card == nil, !model.lines.isEmpty {
                 Panel(title: model.lines.first ?? "", scale: scale, opacity: opacity, kind: kind) {
                     VStack(alignment: .leading, spacing: 6 * scale) {
-                        ForEach(Array(model.lines.dropFirst().enumerated()), id: \.offset) { i, line in
-                            if i < model.deckIds.count, case let id = model.deckIds[i], !id.isEmpty {
-                                // 덱 줄은 누르면 덱 정보 창이 그 덱으로 바뀜, 다시 누르면 자동으로
-                                Button { model.pinnedDeck = model.pinnedDeck == id ? nil : id } label: {
-                                    Text(line).font(.system(size: 11 * scale, weight: .medium))
-                                        .foregroundStyle(model.pinnedDeck == id ? OV.teal : .white)
-                                        .contentShape(Rectangle())
-                                }.buttonStyle(.plain)
-                            } else {
-                                Text(line).font(.system(size: 11 * scale, weight: .medium))
-                            }
-                        }
+                        ForEach(Array(model.lines.dropFirst().enumerated()), id: \.offset) { Text($1).font(.system(size: 11 * scale, weight: .medium)) }
                     }
                 }
             }

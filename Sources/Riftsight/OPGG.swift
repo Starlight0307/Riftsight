@@ -244,8 +244,8 @@ enum OPGG {
 
     // 화면에서 읽은 내 시너지와 메타 덱을 비교: 내 시너지 한 줄 + 가장 많이 겹치는 덱 2개
     // shortcut: 시너지 이름만 비교(유닛 수·등급 무시), 화면 글자 인식이 시너지 목록을 놓치면 덱 추천도 빠짐
-    static func closestDecks(seen: Set<String>, decks: [[String: Any]], name: (String) -> String?) -> (lines: [String], best: [String: Any]?, ids: [String]) {
-        guard !seen.isEmpty else { return ([], nil, []) }
+    static func closestDecks(seen: Set<String>, decks: [[String: Any]], name: (String) -> String?) -> (lines: [String], best: [String: Any]?) {
+        guard !seen.isEmpty else { return ([], nil) }
         let mine = seen.compactMap(name).sorted()
         let scored = decks.map { d -> (deck: [String: Any], hit: Int, total: Int) in
             let active = (d["traits"] as? [[String: Any]] ?? []).filter { ($0["style"] as? Int ?? 0) > 0 }.compactMap { $0["key"] as? String }
@@ -255,7 +255,7 @@ enum OPGG {
             let deckName = (s.deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?"
             let core = (s.deck["units"] as? [[String: Any]] ?? []).filter { $0["isCore"] as? Bool == true }.compactMap { ($0["key"] as? String).flatMap(name) }
             return "가까운 덱  \(deckName) (시너지 \(s.hit)/\(s.total))" + (core.isEmpty ? "" : " · 핵심 " + core.joined(separator: ", "))
-        }, scored.first?.deck, scored.prefix(2).map { $0.deck["id"] as? String ?? "" })
+        }, scored.first?.deck)
     }
 
     // 덱 레벨별(4~10) 배치: 공식 창구에 없어 OP.GG 웹 덱 상세 페이지 안의 "buildUp" 자료를 읽는다 (비공식).
