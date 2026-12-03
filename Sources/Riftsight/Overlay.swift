@@ -11,7 +11,7 @@ enum OV {
     static let sub = Color.white.opacity(0.5)
 
     static func grade(_ t: String) -> Color {
-        ["S": Color(red: 1, green: 0.55, blue: 0.25), "A": blue, "B": teal, "C": Color(white: 0.7), "D": Color(white: 0.45)][t] ?? Color(white: 0.45)
+        ["OP": Color(red: 1, green: 0.3, blue: 0.45), "S": Color(red: 1, green: 0.55, blue: 0.25), "A": blue, "B": teal, "C": Color(white: 0.7), "D": Color(white: 0.45)][t] ?? Color(white: 0.45)
     }
     static func pct(_ v: Double?) -> String { v.map { String(format: "%.1f%%", $0 * 100) } ?? "-" }
 }
@@ -24,7 +24,9 @@ struct OverlayView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                let best = model.augments.filter { ["S", "A"].contains($0.tier) }.min { $0.tier < $1.tier }
+                // 가장 좋은 등급(OP > S > A) 하나에 추천 표시
+                let rank = { (t: String) in AugmentOCR.order.firstIndex(of: t) ?? 99 }
+                let best = model.augments.filter { rank($0.tier) <= 2 }.min { rank($0.tier) < rank($1.tier) }
                 ForEach(model.augments) { a in
                     AugmentBand(hit: a, recommended: a.id == best?.id, scale: scale, width: geo.size.height * 0.29)
                         // shortcut: 카드 위치는 이름 줄에서 화면 높이 비율로 추정(롤 증강체 카드 기준, 3440×1440 에서 잼), TFT 카드는 어긋날 수 있음
@@ -351,7 +353,7 @@ struct GoldPanel: View {
 struct AugmentBand: View {
     let hit: AugmentHit, recommended: Bool, scale: Double, width: CGFloat
     var s: CGFloat { CGFloat(scale) }
-    var graded: Bool { hit.tier.count == 1 }
+    var graded: Bool { AugmentOCR.order.contains(hit.tier) }
     var body: some View {
         HStack(spacing: 8 * s) {
             if hit.icon != nil { Icon(url: hit.icon, size: 26 * s) }
@@ -368,7 +370,7 @@ struct AugmentBand: View {
                     .font(.system(size: 10 * s)).foregroundStyle(OV.sub).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Text(graded ? hit.tier : "-").font(.system(size: 13 * s, weight: .heavy)).foregroundStyle(OV.grade(hit.tier))
+            Text(graded ? hit.tier : "-").font(.system(size: 13 * s, weight: .heavy)).minimumScaleFactor(0.6).lineLimit(1).foregroundStyle(OV.grade(hit.tier))
                 .frame(width: 26 * s, height: 26 * s)
                 .background(OV.grade(hit.tier).opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(OV.grade(hit.tier).opacity(0.7)))

@@ -21,17 +21,19 @@ enum AugmentOCR {
     // 고치면 다음 화면 읽기부터 바로 반영되도록 매번 읽는다 (파일이 작음)
     static func tft() -> Keyed { keyed(parseTiers((try? String(contentsOf: tftFile, encoding: .utf8)) ?? "")) }
 
-    // 한 줄에 "등급 이름" (예: "S 대출 선지급"). # 뒤는 메모, 등급이 S·A·B·C·D 가 아니면 건너뜀
+    // 한 줄에 "등급 이름" (예: "S 대출 선지급"). # 뒤는 메모, 등급이 OP·S·A·B·C·D 가 아니면 건너뜀
     static func parseTiers(_ text: String) -> [String: Entry] {
         var out: [String: Entry] = [:]
         for raw in text.split(separator: "\n") {
             let line = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0].trimmingCharacters(in: .whitespaces)
             guard let sp = line.firstIndex(of: " ") else { continue }
             let tier = line[..<sp].uppercased(), name = line[sp...].trimmingCharacters(in: .whitespaces)
-            if ["S", "A", "B", "C", "D"].contains(tier), !name.isEmpty { out[name] = Entry(tier: tier, note: "") }
+            if order.contains(tier), !name.isEmpty { out[name] = Entry(tier: tier, note: "") }
         }
         return out
     }
+
+    static let order = ["OP", "S", "A", "B", "C", "D"]  // 좋은 순
 
     static func keyed(_ t: [String: Entry]) -> Keyed {
         Dictionary(t.map { (norm($0.key), ($0.key, $0.value)) }, uniquingKeysWith: { a, _ in a })
@@ -122,9 +124,9 @@ enum AugmentOCR {
         let grades = parseTiers(old)
         let auto = Set(old.split(separator: "\n").filter { $0.hasSuffix("· OP.GG") }.compactMap { l in
             grades.keys.first { l.contains(" \($0)  #") } })
-        let head = "# 맨 앞 등급(S·A·B·C·D)을 고치면 그 줄은 직접 정한 등급으로 남습니다(메모의 'OP.GG'를 지우세요). ? 로 남긴 줄은 쓰지 않습니다. # 뒤는 메모.\n"
+        let head = "# 맨 앞 등급(OP·S·A·B·C·D)을 고치면 그 줄은 직접 정한 등급으로 남습니다(메모의 'OP.GG'를 지우세요). ? 로 남긴 줄은 쓰지 않습니다. # 뒤는 메모.\n"
         return head + augs.sorted { ($0.rarity, $0.name) < ($1.rarity, $1.name) }.map { a in
-            let web = a.grade == "OP" ? "S" : ["S", "A", "B", "C", "D"].contains(a.grade) ? a.grade : nil  // OP.GG 의 OP 는 S 로
+            let web = order.contains(a.grade) ? a.grade : nil
             if let mine = grades[a.name], !auto.contains(a.name) { return "\(mine.tier) \(a.name)  # \(a.rarity)" }
             return web.map { "\($0) \(a.name)  # \(a.rarity) · OP.GG" } ?? "? \(a.name)  # \(a.rarity)"
         }.joined(separator: "\n") + "\n"
@@ -150,11 +152,11 @@ enum AugmentOCR {
         assert(two.map(\.name) == ["꽃피는 새벽의 검 업그레이드", "대출 선지급"], "두 줄 이름 잇기: \(two.map(\.name))")
         let tied = keyed(["대출 선지급": Entry(tier: "A", note: ""), "대출 선지금": Entry(tier: "B", note: "")])
         assert(match("대출 선지굽", in: tied) == nil, "가까운 이름이 둘이면 안 고름")
-        let p = parseTiers("# 메모\nS 대출 선지급  # 골드\n? 초월\na 빛나는 별\nX 엉뚱\n")
-        assert(p.count == 2 && p["대출 선지급"]?.tier == "S" && p["빛나는 별"]?.tier == "A", "parseTiers")
+        let p = parseTiers("# 메모\nS 대출 선지급  # 골드\n? 초월\na 빛나는 별\nX 엉뚱\nop 최고\n")
+        assert(p["최고"]?.tier == "OP" && p.count == 3 && p["대출 선지급"]?.tier == "S" && p["빛나는 별"]?.tier == "A", "parseTiers")
         let m = mergeTiers("S 대출 선지급\nA 사라진 증강체\n", [("대출 선지급", "골드", "C"), ("새 증강체", "실버", ""), ("최고", "프리즘", "OP")])
         assert(m.contains("S 대출 선지급  # 골드\n") && m.contains("? 새 증강체  # 실버") && !m.contains("사라진"), "직접 정한 등급 유지")
-        assert(m.contains("S 최고  # 프리즘 · OP.GG"), "OP 는 S")
+        assert(m.contains("OP 최고  # 프리즘 · OP.GG"), "OP 등급 그대로")
         assert(mergeTiers(m, [("대출 선지급", "골드", "C"), ("새 증강체", "실버", ""), ("최고", "프리즘", "OP")]) == m, "같은 목록이면 그대로")
         let m2 = mergeTiers(m, [("대출 선지급", "골드", "C"), ("새 증강체", "실버", "B"), ("최고", "프리즘", "A")])
         assert(m2.contains("A 최고  # 프리즘 · OP.GG") && m2.contains("B 새 증강체  # 실버 · OP.GG") && m2.contains("S 대출 선지급  # 골드\n"), "자동 등급은 새 값으로")
