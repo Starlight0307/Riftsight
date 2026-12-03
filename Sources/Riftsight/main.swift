@@ -15,6 +15,8 @@ if CommandLine.arguments.contains("--selftest") {
     @Published var card: BuildPanel.Info?  // 롤 빌드가 있으면 글줄 대신 빌드·골드·정보 창으로
     @Published var gold: League.Gold?
     @Published var info: [String] = []     // 게임 정보 창 줄(회복·억제기·피해 유형)
+    @Published var deckIds: [String] = []  // 글줄 창 둘째 줄부터 각 줄의 TFT 덱 id (누르면 그 덱을 덱 정보 창에)
+    @Published var pinnedDeck: String?     // 눌러 고른 덱 id, nil 이면 자동(가까운 덱·1위 덱)
     @Published var tftDeck: (name: String, stage: String, units: [TFTBoard.Unit], traits: [TFTBoard.Trait], deck: [String: Any])?  // TFT 덱 정보 창 배치도
 }
 
@@ -221,8 +223,9 @@ enum Pref {
                 let seen = Set(lines.compactMap { DDragon.shared.tftTraits[AugmentOCR.norm($0.0.filter { !$0.isNumber && $0 != "/" })] })
                 let advice = OPGG.closestDecks(seen: seen, decks: rawDecks ?? [], name: { names[$0] })
                 model.lines = advice.lines.isEmpty ? (decks ?? []) : advice.lines
+                model.deckIds = advice.lines.isEmpty ? (rawDecks ?? []).prefix(5).map { $0["id"] as? String ?? "" } : advice.ids
                 // 배치도: 가까운 덱(시너지를 못 읽었으면 1위 메타 덱)을 지금 레벨 단계로
-                if let deck = advice.best ?? rawDecks?.first {
+                if let deck = rawDecks?.first(where: { $0["id"] as? String == model.pinnedDeck && model.pinnedDeck != nil }) ?? advice.best ?? rawDecks?.first {
                     let bu = await OPGG.buildUp(deckId: deck["id"] as? String ?? "")
                     let stage = TFTBoard.stage(forLevel: (g?.all["activePlayer"] as? [String: Any])?["level"] as? Int, buildUp: bu)
                     model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck)
@@ -232,6 +235,7 @@ enum Pref {
             }
         } else if let g {
             do {
+                model.deckIds = []
                 model.tftDeck = nil
                 let b = await build(g.key, g.name, g.position)
                 model.lines = b.lines
@@ -244,12 +248,14 @@ enum Pref {
                 if scanAugments && g.mode != "CLASSIC" && AugmentOCR.denied { model.info.append(Self.deniedLine) }
             }
         } else if let l = await League.loading() {
+            model.deckIds = []
             let dd = DDragon.shared
             func keys(_ ids: [Int]) -> [String] { ids.compactMap { dd.champIdByKey[$0] } }
             model.card = nil
             model.augments = []
             model.lines = ["로딩 중", League.damageLine(mine: keys(l.mine), theirs: keys(l.theirs), { dd.champInfo[$0] })]
         } else if let c = await League.champSelect() {
+            model.deckIds = []
             model.augments = []
             let b = await build(c.key, c.name, c.position)
             model.lines = b.lines
@@ -266,6 +272,8 @@ enum Pref {
                 itemSetFor = c.key
             }
         } else {
+            model.deckIds = []
+            model.pinnedDeck = nil
             spellsSetFor = nil  // 다음 판 챔프 선택에서 다시 넣도록
             itemSetFor = nil
             model.tftDeck = nil

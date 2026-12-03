@@ -84,6 +84,16 @@ struct PanelsView: View {
                         }
                         Spacer()
                         Text(TFTBoard.label(t.stage)).font(.system(size: 11 * scale, weight: .bold)).foregroundStyle(OV.teal)
+                        if model.pinnedDeck != nil {
+                            Button { model.pinnedDeck = nil } label: { Text("고른 덱 ✕").font(.system(size: 10 * scale, weight: .bold)) }
+                                .buttonStyle(.plain).help("자동(가까운 덱)으로 돌아가기")
+                        }
+                    }
+                    if let st = (t.deck["stat"] as? [String: Any])?["deck"] as? [String: Any] {
+                        Text(String(format: "%@ · 평균 %.2f등 · 순방 %.0f%% · 1등 %.0f%%",
+                                    (t.deck["stat"] as? [String: Any])?["opTier"] as? String ?? "-",
+                                    st["avgPlacement"] as? Double ?? 0, (st["top4Rate"] as? Double ?? 0) * 100, (st["winRate"] as? Double ?? 0) * 100))
+                            .font(.system(size: 11 * scale, weight: .medium)).foregroundStyle(Color(white: 0.8))
                     }
                     TraitRow(traits: t.traits, size: 20 * scale)
                     TFTBoard(units: t.units, cell: 30 * scale)
@@ -93,7 +103,18 @@ struct PanelsView: View {
             if model.card == nil, !model.lines.isEmpty {
                 Panel(title: model.lines.first ?? "", scale: scale, opacity: opacity, kind: kind) {
                     VStack(alignment: .leading, spacing: 6 * scale) {
-                        ForEach(Array(model.lines.dropFirst().enumerated()), id: \.offset) { Text($1).font(.system(size: 11 * scale, weight: .medium)) }
+                        ForEach(Array(model.lines.dropFirst().enumerated()), id: \.offset) { i, line in
+                            if i < model.deckIds.count, case let id = model.deckIds[i], !id.isEmpty {
+                                // 덱 줄은 누르면 덱 정보 창이 그 덱으로 바뀜, 다시 누르면 자동으로
+                                Button { model.pinnedDeck = model.pinnedDeck == id ? nil : id } label: {
+                                    Text(line).font(.system(size: 11 * scale, weight: .medium))
+                                        .foregroundStyle(model.pinnedDeck == id ? OV.teal : .white)
+                                        .contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            } else {
+                                Text(line).font(.system(size: 11 * scale, weight: .medium))
+                            }
+                        }
                     }
                 }
             }
