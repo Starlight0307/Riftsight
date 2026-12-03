@@ -228,7 +228,10 @@ enum Pref {
                 // 배치도: 가까운 덱(시너지를 못 읽었으면 1위 메타 덱)을 지금 레벨 단계로
                 if let deck = rawDecks?.first(where: { $0["id"] as? String == model.pinnedDeck && model.pinnedDeck != nil }) ?? advice.best ?? rawDecks?.first {
                     let bu = await OPGG.buildUp(deckId: deck["id"] as? String ?? "")
-                    let stage = TFTBoard.stage(forLevel: (g?.all["activePlayer"] as? [String: Any])?["level"] as? Int, buildUp: bu)
+                    // 단독 TFT 앱은 레벨을 안 알려 주므로 화면 왼쪽 아래 "7레벨" 글자에서 읽는다
+                    let seenLevel = lines.lazy.filter { $0.0.hasSuffix("레벨") }.compactMap { l in Int(l.0.replacingOccurrences(of: " ", with: "").dropLast(2)) }.first { (1...10).contains($0) }
+                    let level = (g?.all["activePlayer"] as? [String: Any])?["level"] as? Int ?? seenLevel
+                    let stage = TFTBoard.stage(forLevel: level, buildUp: bu)
                     model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck)
                 }
                 model.augments = AugmentOCR.hits(AugmentOCR.tft(), lines)

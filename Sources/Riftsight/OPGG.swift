@@ -236,7 +236,15 @@ enum OPGG {
         return pos[position] as? [[String: Any]] ?? []
     }
 
+    // 덱 목록: OP.GG 사이트·앱과 같은 숫자가 나오도록 사이트 조합 페이지 자료를 먼저 쓴다 (비공식).
+    // 공식 MCP 는 통계가 사이트와 다르고(예: 평균 3.25등 ↔ 3.82등) 덱 id 도 달라 레벨별 배치를 못 찾음 → 페이지 실패 시에만
     static func rawMetaDecks() async -> [[String: Any]] {
+        var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps")!)
+        req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
+        if let (d, _) = try? await URLSession.shared.data(for: req), let html = String(data: d, encoding: .utf8) {
+            let web = parseWebComps(html)
+            if !web.isEmpty { return web }
+        }
         guard let text = await call("tft_list_meta_decks", [:]),
               let j = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return [] }
         return j["data"] as? [[String: Any]] ?? []
@@ -271,27 +279,68 @@ enum OPGG {
         return b
     }
 
-    static func parseBuildUp(_ html: String) -> TFTBoard.BuildUp {
-        // 페이지 스크립트 안 JSON 은 \" 로 감싸져 있음
-        let text = html.replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\\\", with: "\\")
-        guard let start = text.range(of: "\"buildUp\":[")?.upperBound else { return [:] }
-        // 짝 맞는 ] 까지 (문자열 안 괄호는 건너뜀)
-        var depth = 1, inString = false, escaped = false, end = start
-        for i in text[start...].indices {
+    // 페이지 스크립트 안 JSON 에서 marker("\"buildUp\":" 등) 바로 뒤의 [..] 또는 {..} 하나를 꺼냄 (문자열 안 괄호는 건너뜀)
+    static func embedded(_ text: String, after marker: String) -> Any? {
+        guard let open = text.range(of: marker)?.upperBound, open < text.endIndex else { return nil }
+        var depth = 0, inString = false, escaped = false
+        for i in text[open...].indices {
             let c = text[i]
             if escaped { escaped = false; continue }
             if c == "\\" { escaped = true; continue }
             if c == "\"" { inString.toggle(); continue }
             if inString { continue }
             if c == "[" || c == "{" { depth += 1 } else if c == "]" || c == "}" { depth -= 1 }
-            if depth == 0 { end = i; break }
+            if depth == 0 { return try? JSONSerialization.jsonObject(with: Data(text[open...i].utf8)) }
         }
-        guard depth == 0, let list = try? JSONSerialization.jsonObject(with: Data(("[" + text[start..<end] + "]").utf8)) as? [[String: Any]] else { return [:] }
+        return nil
+    }
+
+    static func unescape(_ html: String) -> String {
+        html.replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\\\", with: "\\")
+    }
+
+    // 사이트 자료는 유닛·아이템·시너지를 같은 페이지 tables 의 번호로 줌 → 키로 바꾼 유닛·시너지 dict 를 만드는 함수 둘
+    static func resolver(_ text: String) -> (unit: ([String: Any]) -> [String: Any]?, trait: ([String: Any]) -> [String: Any]?) {
+        let tables = embedded(text, after: "\"tables\":") as? [String: Any] ?? [:]
+        func keys(_ t: String) -> [String] { (tables[t] as? [[String: Any]] ?? []).map { $0["key"] as? String ?? "" } }
+        let champs = keys("champions"), items = keys("items"), traits = keys("traits")
+        func at(_ a: [String], _ i: Any?) -> String? { (i as? Int).flatMap { a.indices.contains($0) ? a[$0] : nil } }
+        return ({ u in
+            guard let k = at(champs, u["champion"]) else { return nil }
+            return ["key": k, "items": (u["items"] as? [Any] ?? []).compactMap { at(items, $0) }, "tier": u["star"] ?? 0,
+                    "cell": u["cell"] ?? NSNull(), "isCore": u["isCore"] ?? false]
+        }, { t in at(traits, t["trait"]).map { ["key": $0, "style": t["style"] ?? 0, "numUnits": t["count"] ?? 0] } })
+    }
+
+    // 사이트 조합 목록을 MCP 덱과 같은 모양으로: 유닛·아이템·시너지는 tables 의 번호로 와서 키로 바꾼다
+    static func parseWebComps(_ html: String) -> [[String: Any]] {
+        let text = unescape(html)
+        guard let comps = embedded(text, after: "\"comps\":") as? [[String: Any]] else { return [] }
+        let r = resolver(text)
+        return comps.compactMap { c in
+            guard let id = c["id"] as? String, let st = c["stats"] as? [String: Any] else { return nil }
+            var badge: [[String: Any]] = []
+            if let d = c["difficulty"] as? Int { badge.append(["key": "difficulty", "value": d]) }
+            if c["isReroll"] as? Bool == true, let l = c["strategyLevel"] as? Int { badge.append(["key": "reroll", "value": l]) }
+            return [
+                "id": id, "name": ["ko_KR": c["name"] as? String ?? "?"], "badge": badge,
+                "stat": ["opTier": st["tier"] ?? "-", "deck": st],
+                "units": (c["units"] as? [[String: Any]] ?? []).compactMap(r.unit),
+                "traits": (c["traits"] as? [[String: Any]] ?? []).compactMap(r.trait),
+            ]
+        }
+    }
+
+    static func parseBuildUp(_ html: String) -> TFTBoard.BuildUp {
+        let text = unescape(html), r = resolver(text)
+        guard let list = embedded(text, after: "\"buildUp\":") as? [[String: Any]] else { return [:] }
         var best: [Int: (play: Int, stage: (units: [TFTBoard.Unit], traits: [TFTBoard.Trait]))] = [:]
         for b in list {
-            guard let l = b["level"] as? Int, let units = b["units"] as? [[String: Any]] else { continue }
+            guard let l = b["level"] as? Int, var units = b["units"] as? [[String: Any]] else { continue }
+            var tr = b["traits"] as? [[String: Any]] ?? []
+            if units.first?["champion"] != nil { units = units.compactMap(r.unit); tr = tr.compactMap(r.trait) }  // 번호로 온 새 형식
             let play = b["play"] as? Int ?? 0
-            let traits = (b["traits"] as? [[String: Any]] ?? []).compactMap(TFTBoard.trait)
+            let traits = tr.compactMap(TFTBoard.trait)
             if play > best[l]?.play ?? -1 { best[l] = (play, (units.compactMap(TFTBoard.unit), traits)) }
         }
         return best.mapValues(\.stage)
@@ -368,6 +417,11 @@ enum OPGG {
         assert(g == ["DA_A": "OP", "DA_B": "C"], "parseAugmentGrades \(g)")
         let t = parseTFTMeta(#"{\"key\":\"DA_Annie19\",\"name\":\"애니\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-champion/tiles/annie.jpg\",\"splashImageUrl\":\"https://x/a.webp\",\"cost\":2,\"ability\":{}} {\"key\":\"DA_Jazz19\",\"name\":\"재즈\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-trait/jazz.svg\",\"description\":\"\"} {\"key\":\"DA_Annie19\",\"name\":\"애니\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-champion/tiles/annie.jpg\"}"#)
         assert(t["DA_Annie19"]?.name == "애니" && t["DA_Annie19"]?.cost == 2 && t["DA_Annie19"]?.kind == "tft-champion" && t["DA_Jazz19"]?.kind == "tft-trait", "parseTFTMeta \(t)")
+        let w = parseWebComps(#"x \"tables\":{\"champions\":[{\"key\":\"DA_Annie19\"},{\"key\":\"DA_Tibbers19\"}],\"items\":[{\"key\":\"DA_IE\"}],\"traits\":[{\"key\":\"DA_Jazz19\"}]},\"x\":1 \"comps\":[{\"id\":\"c1\",\"name\":\"애니 [덱]\",\"stats\":{\"tier\":\"OP\",\"avgPlacement\":3.82},\"difficulty\":1,\"isReroll\":true,\"strategyLevel\":6,\"units\":[{\"champion\":1,\"items\":[0],\"star\":3,\"cell\":null}],\"traits\":[{\"count\":2,\"style\":2,\"trait\":0}]}]"#)
+        assert(w.count == 1 && (w[0]["units"] as? [[String: Any]])?.first?["key"] as? String == "DA_Tibbers19"
+               && ((w[0]["units"] as? [[String: Any]])?.first?["items"] as? [String]) == ["DA_IE"]
+               && (w[0]["traits"] as? [[String: Any]])?.first?["key"] as? String == "DA_Jazz19"
+               && (w[0]["stat"] as? [String: Any])?["opTier"] as? String == "OP" && (w[0]["badge"] as? [Any])?.count == 2, "parseWebComps \(w)")
         let b = TFTBoard.units(["units": [["key": "A", "cell": ["x": 1, "y": 4]], ["key": "B", "cell": NSNull()], ["key": "C"]]], stage: "final")
         assert(b.map { "\($0.key)\($0.x)\($0.y)" } == ["A14", "B24", "C34"], "자리 없는 유닛 채우기 \(b)")
         let sample = """
@@ -401,6 +455,8 @@ enum OPGG {
         let bu = parseBuildUp(page)
         assert(bu.count == 1 && bu[4]?.units.first?.key == "B" && bu[4]?.units.first?.items == ["I"] && bu[4]?.units.first?.x == 3, "parseBuildUp")
         assert(bu[4]?.traits.first?.count == 3 && bu[4]?.traits.first?.style == 2, "parseBuildUp traits")
+        let bu2 = parseBuildUp(#"{\"tables\":{\"champions\":[{\"key\":\"A\"},{\"key\":\"B\"}],\"items\":[{\"key\":\"I\"}],\"traits\":[{\"key\":\"T\"}]},\"buildUp\":[{\"level\":5,\"play\":3,\"units\":[{\"champion\":1,\"items\":[0],\"star\":2,\"cell\":{\"x\":2,\"y\":3}}],\"traits\":[{\"count\":2,\"style\":1,\"trait\":0}]}]}"#)
+        assert(bu2[5]?.units.first?.key == "B" && bu2[5]?.units.first?.items == ["I"] && bu2[5]?.traits.first?.key == "T", "parseBuildUp 번호 형식 \(bu2)")
         let deck: [String: Any] = ["traits": [["key": "A", "numUnits": 2, "style": 1], ["key": "B", "numUnits": 3, "style": 3], ["key": "C", "numUnits": 1, "style": 0]]]
         assert(TFTBoard.traits(deck, stage: "final").map(\.key) == ["B", "A"], "traits order")
         assert(blurb("S", popular: true) == "성능과 선호도가 모두 좋음" && blurb("B", popular: true) == "자주 고르는 무난한 픽"
