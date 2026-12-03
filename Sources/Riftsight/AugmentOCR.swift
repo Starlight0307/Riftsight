@@ -45,7 +45,33 @@ enum AugmentOCR {
         if let hit = k[n] { return hit }
         if let hit = k.filter({ $0.key.count >= 3 && n.contains($0.key) }).max(by: { $0.key.count < $1.key.count }) { return hit.value }
         // 긴 이름은 카드에서 두 줄로 나뉘어 읽히므로 첫 줄(6글자 이상, "업그레이드" 같은 둘째 줄은 거름)이 이름 앞부분이면 인정
-        return n.count >= 6 ? k.filter { $0.key.hasPrefix(n) }.min(by: { $0.key.count < $1.key.count })?.value : nil
+        if n.count >= 6, let hit = k.filter({ $0.key.hasPrefix(n) }).min(by: { $0.key.count < $1.key.count }) { return hit.value }
+        return fuzzy(n, in: k)
+    }
+
+    // 글자 하나를 잘못 읽은 경우(받침·비슷한 모양): 4~6글자는 1글자, 7글자 이상은 2글자까지 틀려도 인정.
+    // 가장 가까운 이름이 둘 이상이면 고르지 않는다 (엉뚱한 등급을 띄우느니 안 띄움)
+    static func fuzzy(_ n: String, in k: Keyed) -> (String, Entry)? {
+        guard n.count >= 4 else { return nil }
+        let a = Array(n)
+        var best: (Int, (String, Entry))? = nil, tie = false
+        for (key, v) in k where abs(key.count - a.count) <= 2 {
+            let d = distance(a, Array(key))
+            guard d <= (key.count >= 7 ? 2 : key.count >= 4 ? 1 : 0) else { continue }
+            if best == nil || d < best!.0 { best = (d, v); tie = false } else if d == best!.0 { tie = true }
+        }
+        return tie ? nil : best?.1
+    }
+
+    // 편집 거리(글자 넣기·빼기·바꾸기 횟수)
+    static func distance(_ a: [Character], _ b: [Character]) -> Int {
+        var prev = Array(0...b.count)
+        for (i, ca) in a.enumerated() {
+            var cur = [i + 1]
+            for (j, cb) in b.enumerated() { cur.append(min(prev[j + 1] + 1, cur[j] + 1, prev[j] + (ca == cb ? 0 : 1))) }
+            prev = cur
+        }
+        return prev[b.count]
     }
 
     static func scan(_ table: Keyed, excluding window: CGWindowID?) async -> [AugmentHit] {
@@ -53,7 +79,20 @@ enum AugmentOCR {
     }
 
     static func hits(_ table: Keyed, _ lines: [(String, CGRect)]) -> [AugmentHit] {
-        lines.compactMap { text, box in match(text, in: table).map { AugmentHit(name: $0.0, tier: $0.1.tier, note: $0.1.note, blurb: $0.1.blurb, icon: $0.1.icon, box: box) } }
+        var out: [AugmentHit] = [], seen = Set<String>()
+        func add(_ hit: (String, Entry)?, _ box: CGRect) {
+            guard let hit, seen.insert(hit.0).inserted else { return }
+            out.append(AugmentHit(name: hit.0, tier: hit.1.tier, note: hit.1.note, blurb: hit.1.blurb, icon: hit.1.icon, box: box))
+        }
+        for (text, box) in lines {
+            if let hit = match(text, in: table) { add(hit, box); continue }
+            // 두 줄로 나뉜 이름: 바로 아래 줄(가운데가 맞고 한 줄 높이 안쪽)과 이어서 다시 맞춰 본다
+            if let below = lines.first(where: { $0.1 != box && abs($0.1.midX - box.midX) < box.width / 2
+                && box.minY - $0.1.maxY >= -box.height / 4 && box.minY - $0.1.maxY < box.height * 1.5 }) {
+                add(match(text + below.0, in: table), box.union(below.1))
+            }
+        }
+        return out
     }
 
     // 화면을 찍어 글자 줄과 위치(Vision 정규화 좌표)를 돌려준다. 증강체·TFT 시너지가 함께 씀
@@ -95,6 +134,16 @@ enum AugmentOCR {
         assert(m("초월적인 힘") == nil, "2글자 이름은 정확히 같을 때만")
         assert(m("꽃피는 새벽의 검") == "꽃피는 새벽의 검 업그레이드", "two-line name")
         assert(m("업그레이드") == nil, "short prefix")
+        assert(m("대줄 선지급") == "대출 선지급", "한 글자 오인식")
+        assert(m("대줄 선지금") == nil, "4~6글자는 두 글자 틀리면 안 됨")
+        assert(m("꽃피는 새벽의 겁 업그레이도") == "꽃피는 새벽의 검 업그레이드", "긴 이름은 두 글자까지")
+        assert(distance(Array("abc"), Array("")) == 3 && distance(Array(""), Array("ab")) == 2 && distance(Array("kitten"), Array("sitting")) == 3)
+        let two = hits(k, [("꽃피는", CGRect(x: 0.40, y: 0.50, width: 0.06, height: 0.03)),
+                           ("새벽의 검 업그레이드", CGRect(x: 0.38, y: 0.465, width: 0.10, height: 0.03)),
+                           ("대출 선지급", CGRect(x: 0.70, y: 0.50, width: 0.08, height: 0.03))])
+        assert(two.map(\.name) == ["꽃피는 새벽의 검 업그레이드", "대출 선지급"], "두 줄 이름 잇기: \(two.map(\.name))")
+        let tied = keyed(["대출 선지급": Entry(tier: "A", note: ""), "대출 선지금": Entry(tier: "B", note: "")])
+        assert(match("대출 선지굽", in: tied) == nil, "가까운 이름이 둘이면 안 고름")
         let p = parseTiers("# 메모\nS 대출 선지급  # 골드\n? 초월\na 빛나는 별\nX 엉뚱\n")
         assert(p.count == 2 && p["대출 선지급"]?.tier == "S" && p["빛나는 별"]?.tier == "A", "parseTiers")
         let m = mergeTiers("S 대출 선지급\nA 사라진 증강체\n", [("대출 선지급", "골드"), ("새 증강체", "실버")])
