@@ -116,6 +116,14 @@ import Foundation
                 tftChamps[k] = c
             }
         }
+        // CDragon 에 아직 없는 새 시즌 키(예: DA_Annie19)는 OP.GG 페이지로 채운다. 스킬 카드(tftChamps)는 CDragon 이 올라와야 나옴
+        for (k, m) in await OPGG.tftMeta() where tftNames[k] == nil && tftItems[k] == nil {
+            switch m.kind {
+            case "tft-champion": tftNames[k] = m.name; tftCost[k] = m.cost; out[k] = m.image
+            case "tft-trait": tftNames[k] = m.name; tftTraits[AugmentOCR.norm(m.name)] = k; tftTraitIcons[k] = m.image
+            default: tftItems[k] = (m.name, m.image)
+            }
+        }
         tftIcons = out
         objectWillChange.send()
     }

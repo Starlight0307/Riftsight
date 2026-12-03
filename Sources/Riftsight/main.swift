@@ -204,8 +204,11 @@ enum Pref {
 
     func tick() async {
         applyShown()
-        if let g = await League.liveGame() {
-            if g.mode == "TFT" {
+        let g = await League.liveGame()
+        // 단독 TFT 앱(Teamfight Tactics.app)은 2999 게임 정보를 열지 않아, 앱이 켜져 있으면 TFT 로 본다 (레벨은 모름)
+        let tftApp = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.riotgames.league.teamfighttactics" }
+        if g?.mode == "TFT" || (g == nil && tftApp) {
+            do {
                 if decks == nil { decks = await OPGG.metaDecks() }
                 model.card = nil
                 model.info = []
@@ -221,12 +224,14 @@ enum Pref {
                 // 배치도: 가까운 덱(시너지를 못 읽었으면 1위 메타 덱)을 지금 레벨 단계로
                 if let deck = advice.best ?? rawDecks?.first {
                     let bu = await OPGG.buildUp(deckId: deck["id"] as? String ?? "")
-                    let stage = TFTBoard.stage(forLevel: (g.all["activePlayer"] as? [String: Any])?["level"] as? Int, buildUp: bu)
+                    let stage = TFTBoard.stage(forLevel: (g?.all["activePlayer"] as? [String: Any])?["level"] as? Int, buildUp: bu)
                     model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck)
                 }
                 model.augments = AugmentOCR.hits(AugmentOCR.tft(), lines)
                 if scanAugments && AugmentOCR.denied { model.lines.append(Self.deniedLine) }
-            } else {
+            }
+        } else if let g {
+            do {
                 model.tftDeck = nil
                 let b = await build(g.key, g.name, g.position)
                 model.lines = b.lines

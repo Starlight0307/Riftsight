@@ -196,6 +196,27 @@ enum OPGG {
     }
 
     // 페이지 스크립트 안 {"key":"DA_..","opTier":"A"} → [apiName: 등급]
+    // 새 시즌은 Community Dragon 보다 OP.GG 에 먼저 올라오므로, 덱 페이지 안 유닛·시너지·아이템 이름·그림을 대신 쓴다 (비공식)
+    // 결과: 키 → (종류 tft-champion·tft-trait·tft-item, 한글 이름, 그림 주소, 코스트)
+    static func tftMeta() async -> [String: (kind: String, name: String, image: URL, cost: Int?)] {
+        var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps")!)
+        req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
+        let html = (try? await URLSession.shared.data(for: req)).flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
+        return parseTFTMeta(html)
+    }
+
+    static func parseTFTMeta(_ html: String) -> [String: (kind: String, name: String, image: URL, cost: Int?)] {
+        let text = html.replacingOccurrences(of: "\\\"", with: "\"")
+        let re = try! NSRegularExpression(pattern: #""key":"([A-Za-z0-9_]+)","name":"([^"]+)","imageUrl":"(https://c-tft-api\.op\.gg/img/set/\d+/(tft-champion|tft-trait|tft-item)/[^"]+)"(?:,"splashImageUrl":"[^"]*")?(?:,"cost":(\d+))?"#)
+        var out: [String: (kind: String, name: String, image: URL, cost: Int?)] = [:]
+        for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            func g(_ i: Int) -> String? { Range(m.range(at: i), in: text).map { String(text[$0]) } }
+            guard let k = g(1), let n = g(2), let u = g(3).flatMap(URL.init), let kind = g(4) else { continue }
+            if out[k]?.cost == nil { out[k] = (kind, n, u, g(5).flatMap { Int($0) }) }
+        }
+        return out
+    }
+
     static func parseAugmentGrades(_ html: String) -> [String: String] {
         let text = html.replacingOccurrences(of: "\\\"", with: "\"")
         let re = try! NSRegularExpression(pattern: #""key":"([^"]+)","opTier":"([A-Z]+)""#)
@@ -345,6 +366,10 @@ enum OPGG {
     static func selfTest() {
         let g = parseAugmentGrades(#"x \"augments\":[{\"key\":\"DA_A\",\"opTier\":\"OP\",\"sourceVersion\":\"19.1\"},{\"key\":\"DA_B\",\"opTier\":\"C\"}]"#)
         assert(g == ["DA_A": "OP", "DA_B": "C"], "parseAugmentGrades \(g)")
+        let t = parseTFTMeta(#"{\"key\":\"DA_Annie19\",\"name\":\"애니\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-champion/tiles/annie.jpg\",\"splashImageUrl\":\"https://x/a.webp\",\"cost\":2,\"ability\":{}} {\"key\":\"DA_Jazz19\",\"name\":\"재즈\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-trait/jazz.svg\",\"description\":\"\"} {\"key\":\"DA_Annie19\",\"name\":\"애니\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-champion/tiles/annie.jpg\"}"#)
+        assert(t["DA_Annie19"]?.name == "애니" && t["DA_Annie19"]?.cost == 2 && t["DA_Annie19"]?.kind == "tft-champion" && t["DA_Jazz19"]?.kind == "tft-trait", "parseTFTMeta \(t)")
+        let b = TFTBoard.units(["units": [["key": "A", "cell": ["x": 1, "y": 4]], ["key": "B", "cell": NSNull()], ["key": "C"]]], stage: "final")
+        assert(b.map { "\($0.key)\($0.x)\($0.y)" } == ["A14", "B24", "C34"], "자리 없는 유닛 채우기 \(b)")
         let sample = """
         class LolGetChampionAnalysis: data
         class Data: summary,core_items,runes

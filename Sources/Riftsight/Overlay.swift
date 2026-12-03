@@ -413,8 +413,8 @@ struct TFTBoard: View {
 
     // OP.GG 유닛 하나. 공식 자료는 key·tier, 초·중반은 characterId, 웹 빌드업은 key·star·imageUrl
     static func unit(_ u: [String: Any]) -> Unit? {
-        guard let k = (u["key"] ?? u["characterId"]) as? String, let c = u["cell"] as? [String: Any],
-              let x = c["x"] as? Int, let y = c["y"] as? Int else { return nil }
+        guard let k = (u["key"] ?? u["characterId"]) as? String else { return nil }
+        let c = u["cell"] as? [String: Any], x = c?["x"] as? Int ?? 0, y = c?["y"] as? Int ?? 0  // 0 = 자리 정보 없음
         return Unit(key: k, x: x, y: y, items: (u["items"] as? [Any] ?? []).compactMap { $0 as? String },
                     stars: (u["tier"] ?? u["star"]) as? Int ?? 0, icon: (u["imageUrl"] as? String).flatMap(URL.init), cost: u["cost"] as? Int)
     }
@@ -422,7 +422,14 @@ struct TFTBoard: View {
     static func units(_ deck: [String: Any], stage: String, buildUp: BuildUp? = nil) -> [Unit] {
         if let l = Int(stage) { return buildUp?[l]?.units ?? [] }
         let list = stage == "final" ? deck["units"] as? [[String: Any]] : (deck[stage] as? [String: Any])?["units"] as? [[String: Any]]
-        return (list ?? []).compactMap(unit)
+        var out = (list ?? []).compactMap(unit)
+        // 새 시즌 덱은 자리(cell)가 비어 오기도 함 → 빈칸에 앞줄부터 차례로 놓아 유닛이라도 보이게
+        var free = [4, 3, 2, 1].flatMap { y in (1...7).map { (x: $0, y: y) } }.filter { p in !out.contains { $0.x == p.x && $0.y == p.y } }
+        for i in out.indices where out[i].x == 0 && !free.isEmpty {
+            let p = free.removeFirst(), u = out[i]
+            out[i] = Unit(key: u.key, x: p.x, y: p.y, items: u.items, stars: u.stars, icon: u.icon, cost: u.cost)
+        }
+        return out
     }
 
     // 덱 이름 밑 표시: 난이도(1 쉬움·2 보통·3 어려움), 리롤 레벨(⟳ Lv 8)
@@ -504,8 +511,8 @@ struct TraitRow: View {
                 HStack(spacing: size * 0.15) {
                     ZStack {
                         Hex().fill(Self.color(t.style))
-                        AsyncImage(url: t.icon ?? dd.tftTraitIcon(t.key)) { $0.resizable().renderingMode(.template) } placeholder: { Color.clear }
-                            .foregroundStyle(.black.opacity(0.85)).frame(width: size * 0.62, height: size * 0.62)
+                        WebImage(url: t.icon ?? dd.tftTraitIcon(t.key)).colorMultiply(.black).opacity(0.85)
+                            .frame(width: size * 0.62, height: size * 0.62)
                     }.frame(width: size, height: size)
                     Text(names ? "\(dd.tftNames[t.key] ?? t.key) \(t.count)" : "\(t.count)")
                         .font(.system(size: size * 0.45, weight: .bold)).fixedSize()
@@ -589,7 +596,7 @@ struct TFTChampCard: View {
                         if let cost { Text("\(cost)골드").font(.system(size: 11, weight: .bold)).foregroundStyle(TFTBoard.costColor(cost)) }
                         ForEach(c["traits"] as? [String] ?? [], id: \.self) { t in
                             HStack(spacing: 3) {
-                                Icon(url: dd.tftTraits[AugmentOCR.norm(t)].flatMap(dd.tftTraitIcon), size: 14)
+                                WebImage(url: dd.tftTraits[AugmentOCR.norm(t)].flatMap(dd.tftTraitIcon)).frame(width: 14, height: 14)
                                 Text(t).font(.system(size: 11))
                             }
                         }

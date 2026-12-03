@@ -73,6 +73,21 @@ struct Icon: View {
     }
 }
 
+// OP.GG 시너지 그림은 SVG 라 AsyncImage(ImageIO)가 못 그림 → NSImage 로 읽는다
+struct WebImage: View {
+    let url: URL?
+    @StateObject private var box = Box()
+    final class Box: ObservableObject { @Published var image: NSImage?; var url: URL? }
+    var body: some View {
+        Group { if let i = box.image { Image(nsImage: i).resizable() } else { Color.clear } }
+            .task(id: url) {
+                guard let url, box.url != url else { return }
+                box.url = url
+                box.image = (try? await URLSession.shared.data(from: url)).flatMap { NSImage(data: $0.0) }
+            }
+    }
+}
+
 struct MainView: View {
     @StateObject private var store = Store()
     @StateObject private var dd = DDragon.shared
