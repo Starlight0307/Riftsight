@@ -238,6 +238,20 @@ enum OPGG {
 
     // 덱 목록: OP.GG 사이트·앱과 같은 숫자가 나오도록 사이트 조합 페이지 자료를 먼저 쓴다 (비공식).
     // 공식 MCP 는 통계가 사이트와 다르고(예: 평균 3.25등 ↔ 3.82등) 덱 id 도 달라 레벨별 배치를 못 찾음 → 페이지 실패 시에만
+    // 챔피언별 많이 쓰는 3개 아이템 조합 (공식 MCP), 쓰인 횟수 순
+    struct ItemBuild { let items: [String]; let count: Int; let avg: Double; let top4: Double }
+    static func itemBuilds(_ champ: String) async -> [ItemBuild] {
+        guard let text = await call("tft_get_champion_item_build", ["champion_id": champ]) else { return [] }
+        return parseItemBuilds(text)
+    }
+    static func parseItemBuilds(_ text: String) -> [ItemBuild] {
+        let rows = (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])?["data"] as? [[String: Any]] ?? []
+        return rows.compactMap { r in
+            guard let items = r["itemNames"] as? [String], !items.isEmpty else { return nil }
+            return ItemBuild(items: items, count: r["itemCount"] as? Int ?? 0, avg: r["avgPlacement"] as? Double ?? 0, top4: r["top4Rate"] as? Double ?? 0)
+        }.sorted { $0.count > $1.count }
+    }
+
     static func rawMetaDecks() async -> [[String: Any]] {
         var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps")!)
         req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
@@ -417,6 +431,8 @@ enum OPGG {
         assert(g == ["DA_A": "OP", "DA_B": "C"], "parseAugmentGrades \(g)")
         let t = parseTFTMeta(#"{\"key\":\"DA_Annie19\",\"name\":\"애니\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-champion/tiles/annie.jpg\",\"splashImageUrl\":\"https://x/a.webp\",\"cost\":2,\"ability\":{}} {\"key\":\"DA_Jazz19\",\"name\":\"재즈\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-trait/jazz.svg\",\"description\":\"\"} {\"key\":\"DA_Annie19\",\"name\":\"애니\",\"imageUrl\":\"https://c-tft-api.op.gg/img/set/19/tft-champion/tiles/annie.jpg\"}"#)
         assert(t["DA_Annie19"]?.name == "애니" && t["DA_Annie19"]?.cost == 2 && t["DA_Annie19"]?.kind == "tft-champion" && t["DA_Jazz19"]?.kind == "tft-trait", "parseTFTMeta \(t)")
+        let ib = parseItemBuilds(#"{"data":[{"characterId":"A","itemNames":["X","Y","Z"],"itemCount":5,"avgPlacement":4.2,"top4Rate":0.5},{"characterId":"A","itemNames":["P","Q","R"],"itemCount":9,"avgPlacement":3.9,"top4Rate":0.6}]}"#)
+        assert(ib.map(\.items) == [["P", "Q", "R"], ["X", "Y", "Z"]], "parseItemBuilds")
         let w = parseWebComps(#"x \"tables\":{\"champions\":[{\"key\":\"DA_Annie19\"},{\"key\":\"DA_Tibbers19\"}],\"items\":[{\"key\":\"DA_IE\"}],\"traits\":[{\"key\":\"DA_Jazz19\"}]},\"x\":1 \"comps\":[{\"id\":\"c1\",\"name\":\"애니 [덱]\",\"stats\":{\"tier\":\"OP\",\"avgPlacement\":3.82},\"difficulty\":1,\"isReroll\":true,\"strategyLevel\":6,\"units\":[{\"champion\":1,\"items\":[0],\"star\":3,\"cell\":null}],\"traits\":[{\"count\":2,\"style\":2,\"trait\":0}]}]"#)
         assert(w.count == 1 && (w[0]["units"] as? [[String: Any]])?.first?["key"] as? String == "DA_Tibbers19"
                && ((w[0]["units"] as? [[String: Any]])?.first?["items"] as? [String]) == ["DA_IE"]

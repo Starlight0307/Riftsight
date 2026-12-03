@@ -232,6 +232,7 @@ enum Pref {
                     let seenLevel = lines.lazy.filter { $0.0.hasSuffix("레벨") }.compactMap { l in Int(l.0.replacingOccurrences(of: " ", with: "").dropLast(2)) }.first { (1...10).contains($0) }
                     let level = (g?.all["activePlayer"] as? [String: Any])?["level"] as? Int ?? seenLevel
                     let stage = TFTBoard.stage(forLevel: level, buildUp: bu)
+                    for u in deck["units"] as? [[String: Any]] ?? [] { if let k = u["key"] as? String { await DDragon.shared.loadBuilds(k) } }
                     model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck)
                 }
                 model.augments = AugmentOCR.hits(AugmentOCR.tft(), lines)

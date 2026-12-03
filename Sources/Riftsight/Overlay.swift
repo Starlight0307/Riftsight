@@ -517,9 +517,11 @@ struct TFTBoard: View {
                     Text(String(repeating: "★", count: u.stars)).font(.system(size: cell * 0.2)).foregroundStyle(.yellow)
                         .frame(maxHeight: .infinity, alignment: .top).offset(y: -cell * 0.14)
                 }
+                // 덱에 아이템이 없는 유닛은 OP.GG 에서 가장 많이 쓴 조합을 흐리게
+                let shown = u.items.isEmpty ? dd.tftBuilds[u.key]?.first?.items ?? [] : u.items
                 HStack(spacing: 1) {
-                    ForEach(Array(u.items.enumerated()), id: \.offset) { Icon(url: dd.tftItems[$1]?.icon, size: cell * 0.3) }
-                }.offset(y: cell * 0.2)
+                    ForEach(Array(shown.enumerated()), id: \.offset) { Icon(url: dd.tftItems[$1]?.icon, size: cell * 0.3) }
+                }.offset(y: cell * 0.2).opacity(u.items.isEmpty ? 0.6 : 1)
             }
         }
         .frame(width: cell, height: cell)
@@ -650,9 +652,21 @@ struct TFTChampCard: View {
                     }
                 }
             }
+            if let builds = dd.tftBuilds[key], !builds.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("많이 쓰는 아이템 (OP.GG)").font(.system(size: 11, weight: .bold)).foregroundStyle(OV.sub)
+                    ForEach(Array(builds.prefix(4).enumerated()), id: \.offset) { _, b in
+                        HStack(spacing: 4) {
+                            ForEach(b.items, id: \.self) { Icon(url: dd.tftItems[$0]?.icon, size: 22).help(dd.tftItems[$0]?.name ?? $0) }
+                            Spacer()
+                            Text(String(format: "%.2f등 · 순방 %.0f%% · %d판", b.avg, b.top4 * 100, b.count)).font(.system(size: 10)).foregroundStyle(.white.opacity(0.8))
+                        }
+                    }
+                }
+            }
             if !items.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("추천 아이템").font(.system(size: 11, weight: .bold)).foregroundStyle(OV.sub)
+                    Text("덱 추천 아이템").font(.system(size: 11, weight: .bold)).foregroundStyle(OV.sub)
                     ForEach(Array(items.enumerated()), id: \.offset) { _, i in
                         HStack(spacing: 6) { Icon(url: dd.tftItems[i]?.icon, size: 22); Text(dd.tftItems[i]?.name ?? i).font(.system(size: 11)) }
                     }
@@ -661,6 +675,7 @@ struct TFTChampCard: View {
         }
         .padding(14)
         .frame(width: 300)
+        .task { await dd.loadBuilds(key) }
         .background(OV.bg)
         .environment(\.colorScheme, .dark)
     }
