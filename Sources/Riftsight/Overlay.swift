@@ -80,7 +80,7 @@ struct PanelsView: View {
             }
         case "tft":
             if model.card == nil, model.tftDeck != nil {
-                Panel(title: "덱 정보", scale: scale, opacity: opacity, kind: kind, width: 560) { TFTDeckPanel(model: model, scale: scale) }
+                Panel(title: "덱 정보", scale: scale, opacity: opacity, kind: kind, width: 560, bg: .black) { TFTDeckPanel(model: model, scale: scale) }
             }
         default:  // lines: 로딩·TFT 시너지·오류 같은 글줄
             if model.card == nil, !model.lines.isEmpty {
@@ -121,6 +121,7 @@ struct Panel<C: View>: View {
     let title: String, scale: Double, opacity: Double
     var kind = ""
     var width: CGFloat = 300  // 덱 정보(배치도 3개)는 넓게
+    var bg = OV.bg  // TFT 덱 창은 OP.GG처럼 검정
     @ViewBuilder let content: C
     @AppStorage("overlaySettingsOpen") var settingsOpen = false
     @AppStorage("overlayInteract") var interact = false  // Shift+Tab 조작 모드: 이때만 클릭·끌기를 받음
@@ -145,8 +146,8 @@ struct Panel<C: View>: View {
         }
         .padding(12 * s)
         .frame(width: width * s, alignment: .leading)
-        .background(OV.bg.opacity(opacity), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(interact ? OV.gold.opacity(0.8) : OV.stroke))
+        .background(bg.opacity(opacity), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(interact ? OV.gold.opacity(0.8) : bg == .black ? .clear : OV.stroke))
     }
 }
 
@@ -424,11 +425,12 @@ struct TFTBoard: View {
     }
 
     // 덱 이름 밑 표시: 난이도(1 쉬움·2 보통·3 어려움), 리롤 레벨(⟳ Lv 8)
-    static func badges(_ deck: [String: Any]) -> [(String, Color)] {
+    static func badges(_ deck: [String: Any]) -> [(String, Color, Color)] {
         let b = Dictionary((deck["badge"] as? [[String: Any]] ?? []).compactMap { x in (x["key"] as? String).map { ($0, x["value"]) } }, uniquingKeysWith: { a, _ in a })
-        var out: [(String, Color)] = []
-        if let d = b["difficulty"] as? Int, let t = [1: ("쉬움", OV.teal), 2: ("보통", Color.yellow), 3: ("어려움", OV.red)][d] { out.append(t) }
-        if let r = b["reroll"] as? Int { out.append(("⟳ Lv \(r)", Color(white: 0.75))) }
+        var out: [(String, Color, Color)] = []
+        if let r = b["reroll"] as? Int { out.append(("리롤 \(r)", OV.teal, OV.hex(0x153E3A))) }
+        if let d = b["difficulty"] as? Int, let t = [1: ("쉬움", OV.hex(0x75A254), OV.hex(0x243E20)), 2: ("보통", OV.gold, OV.hex(0x3E3420)),
+                                                       3: ("어려움", OV.red, OV.hex(0x3E2026))][d] { out.append(t) }
         return out
     }
 
@@ -525,7 +527,7 @@ struct DeckBadges: View {
             ForEach(Array(TFTBoard.badges(deck).enumerated()), id: \.offset) { _, b in
                 Text(b.0).font(.system(size: 10 * s, weight: .bold)).foregroundStyle(b.1)
                     .padding(.horizontal, 6 * s).padding(.vertical, 2 * s)
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(b.1.opacity(0.6)))
+                    .background(b.2, in: RoundedRectangle(cornerRadius: 4))
             }
         }
     }

@@ -96,28 +96,31 @@ struct ShopMarks: View {
 
     var body: some View {
         ForEach(cards) { c in
-            // 카드 폭 ≈ 이웃 이름 사이 거리, 높이 ≈ 폭 × 0.68 (TFT 상점 카드 비율). 이름 줄이 카드 왼쪽 아래
-            let w = c.gap * size.width * 0.95, h = w * 0.68
+            // 카드 폭·높이: OP.GG 상점 칸 비율(1920×1080 에서 폭 191·높이 148·간격 201.9). 이름 줄이 카드 왼쪽 아래
+            let w = c.gap * size.width * 0.946, h = w * 0.775, em = 15 * h / 148
             let x = (c.box.minX - c.gap * 0.03) * size.width, bottom = (1 - c.box.minY) * size.height + c.box.height * size.height * 0.6
             ZStack(alignment: .topTrailing) {
                 if c.inDeck {
                     RoundedRectangle(cornerRadius: 4).stroke(Color(red: 0.62, green: 0.4, blue: 1), lineWidth: 3)
-                    Text("덱").font(.system(size: 11, weight: .heavy)).foregroundStyle(.white)
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Color(red: 0.62, green: 0.4, blue: 1), in: RoundedRectangle(cornerRadius: 3))
+                    Text("덱").font(.system(size: em, weight: .heavy)).foregroundStyle(.white)
+                        .padding(.horizontal, em * 0.333).padding(.vertical, em * 0.133)
+                        .background(Color(red: 0.62, green: 0.4, blue: 1), in: RoundedRectangle(cornerRadius: em * 0.267))
                         .padding(4)
                 } else { Color.clear }
                 if let m = c.mark {
-                    HStack(spacing: 3) {
-                        WebImage(url: dd.tftTraitIcon(m.trait)).colorMultiply(.white).frame(width: 13, height: 13)
-                        Text(m.up ? "\(m.count)" : "\(m.count)/\(m.next)").font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(m.up ? Color(red: 0.3, green: 0.95, blue: 0.6) : .white)
+                    // OP.GG 칩: 어두운 반투명 바탕, 밝은 글자, 육각 시너지 아이콘. 아직 모자라면(n/N) 흐리게 + 파란 점선
+                    HStack(spacing: em * 0.2) {
+                        WebImage(url: dd.tftTraitIcon(m.trait)).colorMultiply(.white).padding(em * 0.15).frame(width: em * 1.2, height: em * 1.2)
+                            .background(Color.white.opacity(0.15), in: Hex())
+                        Text(m.up ? "\(m.count)" : "\(m.count)/\(m.next)").font(.system(size: em, weight: .heavy))
+                            .foregroundStyle(OV.hex(0xE8EAF0))
                     }
-                    .padding(.horizontal, 5).padding(.vertical, 2)
-                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
-                    .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Color(red: 0.62, green: 0.4, blue: 1),
-                                                                            style: StrokeStyle(lineWidth: 1.5, dash: m.up ? [] : [3, 2])))
-                    .padding(.top, c.inDeck ? 26 : 4).padding(.trailing, 4)
+                    .padding(.horizontal, em * 0.333).padding(.vertical, em * 0.133)
+                    .background(Color(red: 10 / 255, green: 12 / 255, blue: 18 / 255).opacity(0.82), in: RoundedRectangle(cornerRadius: em * 0.267))
+                    .overlay(RoundedRectangle(cornerRadius: em * 0.267).strokeBorder(m.up ? .clear : Color(red: 110 / 255, green: 177 / 255, blue: 1).opacity(0.6),
+                                                                                    style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                    .opacity(m.up ? 1 : 0.78)
+                    .padding(.top, c.inDeck ? em * 2 : 4).padding(.trailing, 4)
                 }
             }
             .frame(width: w, height: h)

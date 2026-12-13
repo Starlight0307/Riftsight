@@ -41,7 +41,7 @@ struct TFTDeckPanel: View {
                     Button { model.deckListOpen.toggle() } label: {
                         Text(model.deckListOpen ? "닫기" : "덱 변경").font(.system(size: 11 * s, weight: .bold)).foregroundStyle(.white)
                             .padding(.horizontal, 8 * s).padding(.vertical, 4 * s)
-                            .background(Color(red: 0.45, green: 0.3, blue: 0.95), in: RoundedRectangle(cornerRadius: 5 * s))
+                            .background(OV.hex(0x006AFD), in: RoundedRectangle(cornerRadius: 4 * s))
                     }.buttonStyle(.plain)
                 }
                 if model.deckListOpen { deckList(current: t.deck["id"] as? String) } else {
@@ -115,7 +115,7 @@ struct TFTDeckPanel: View {
                         }
                     }
                     .padding(6 * s)
-                    .background(id == current ? Color(red: 0.45, green: 0.3, blue: 0.95).opacity(0.3) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 6 * s))
+                    .background(id == current ? OV.hex(0x006AFD).opacity(0.3) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 6 * s))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
