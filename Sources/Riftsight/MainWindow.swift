@@ -134,6 +134,35 @@ struct MainView: View {
     }
 }
 
+// OP.GG 티어 표시: 아래가 뾰족한 작은 방패
+struct Banner: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let c = r.width * 0.12
+        p.move(to: CGPoint(x: r.minX + c, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - c, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + c), control: CGPoint(x: r.maxX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - r.height * 0.22))
+        p.addLine(to: CGPoint(x: r.midX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.maxY - r.height * 0.22))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + c))
+        p.addQuadCurve(to: CGPoint(x: r.minX + c, y: r.minY), control: CGPoint(x: r.minX, y: r.minY))
+        return p
+    }
+}
+
+struct TierBadge: View {
+    let text: String, color: Color
+    var w: CGFloat = 20
+    var body: some View {
+        Text(text).font(.system(size: w * 0.6, weight: .heavy)).foregroundStyle(.white).minimumScaleFactor(0.5)
+            .frame(width: w, height: w * 1.25).padding(.bottom, w * 0.15)
+            .background(color, in: Banner())
+    }
+    static func lol(_ t: Int) -> Color { [0: OV.hex(0xE84057), 1: OV.hex(0x4A8FF0), 2: OV.hex(0x3BAE95), 3: OV.hex(0xE5A93C), 4: OV.hex(0x9AA4AF), 5: OV.hex(0x8C6A4F)][t] ?? .gray }
+    static func tft(_ t: String) -> Color { ["OP": OV.hex(0xE84057), "S": OV.hex(0x7B61E8), "A": OV.hex(0x4A8FF0), "B": OV.hex(0x3BAE95), "C": OV.hex(0xE5A93C)][t] ?? .gray }
+}
+
 // 홈: 배너 + 게임 카드 (OP.GG 홈과 같은 짜임, 그림은 Riot 공식 로딩 화면)
 struct HomeView: View {
     @ObservedObject var store: Store
@@ -187,20 +216,21 @@ struct LoLView: View {
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("챔피언 티어").font(.system(size: 22, weight: .bold))
-                    Text("OP.GG 랭크 게임 기준 · 챔피언을 누르면 빌드").font(.system(size: 12)).foregroundStyle(Theme.sub)
-                    HStack(alignment: .top, spacing: 10) {
+                    Text("챔피언 티어").font(.system(size: 20, weight: .bold))
+                    Text("기준: 랭크 게임 (OP.GG 자료) · 챔피언을 누르면 빌드").font(.system(size: 12)).foregroundStyle(Theme.sub)
+                    HStack(alignment: .top, spacing: 18) {
                         ForEach(Self.lanes, id: \.0) { lane, title in
                             LaneColumn(title: title, rows: store.tiers[lane] ?? []) { n in Task { await store.pick(n, lane) } }
                         }
                     }.padding(.top, 10)
-                }.padding(20)
+                }.padding(.horizontal, 18).padding(.vertical, 24)
             }
             .task { await store.loadTiers() }
         }
     }
 }
 
+// 라인 열: 머리(라인 이름) · "# 챔피언 티어" · 줄마다 순위 / 초상 32 / 티어 방패 (이름은 마우스 올림)
 struct LaneColumn: View {
     let title: String
     let rows: [[String: Any]]
@@ -209,29 +239,32 @@ struct LaneColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.system(size: 14, weight: .bold)).padding(12)
-            Divider().overlay(Theme.line)
+            Text(title).font(.system(size: 14, weight: .bold)).padding(.horizontal, 16).frame(height: 40)
+            Rectangle().fill(Theme.bg).frame(height: 1)
+            HStack {
+                Text("#").frame(width: 26, alignment: .leading)
+                Text("챔피언").frame(maxWidth: .infinity)
+                Text("티어").frame(width: 30)
+            }.font(.system(size: 11)).foregroundStyle(Theme.sub).padding(.horizontal, 16).frame(height: 30)
             if rows.isEmpty { ProgressView().padding(20).frame(maxWidth: .infinity) }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                 let name = r["champion"] as? String ?? "?"
                 let tier = Int(r["tier"] as? Double ?? 0)
+                Rectangle().fill(Theme.bg).frame(height: 1)
                 Button { onPick(name) } label: {
-                    HStack(spacing: 8) {
-                        Text("\(Int(r["rank"] as? Double ?? 0))").font(.system(size: 11)).foregroundStyle(Theme.sub).frame(width: 18)
-                        Icon(url: dd.champion(name), size: 26)
-                        Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text(String(format: "%.0f%%", (r["win_rate"] as? Double ?? 0) * 100)).font(.system(size: 11)).foregroundStyle(Theme.sub)
-                        Text("\(tier)").font(.system(size: 11, weight: .bold))
-                            .frame(width: 20, height: 18).background(Theme.tier(tier), in: RoundedRectangle(cornerRadius: 4))
+                    HStack {
+                        Text("\(Int(r["rank"] as? Double ?? 0))").font(.system(size: 15, weight: .bold)).frame(width: 26, alignment: .leading)
+                        Icon(url: dd.champion(name), size: 32).frame(maxWidth: .infinity)
+                        TierBadge(text: tier == 0 ? "OP" : "\(tier)", color: TierBadge.lol(tier), w: 18).frame(width: 30)
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .padding(.horizontal, 16).frame(height: 50)
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
+                .help(String(format: "%@ · 승률 %.1f%%", name, (r["win_rate"] as? Double ?? 0) * 100))
             }
         }
         .frame(maxWidth: .infinity)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -350,8 +383,8 @@ struct TFTView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text("TFT 메타 덱").font(.system(size: 22, weight: .bold))
-                Text("OP.GG 기준").font(.system(size: 12)).foregroundStyle(Theme.sub)
+                Text("메타 트렌드").font(.system(size: 20, weight: .bold))
+                Text("기준: OP.GG 조합 통계").font(.system(size: 12)).foregroundStyle(Theme.sub).padding(.bottom, 6)
                 if store.decks.isEmpty { ProgressView().padding(30).frame(maxWidth: .infinity) }
                 ForEach(Array(store.decks.enumerated()), id: \.offset) { _, d in deckCard(d) }
             }.padding(20)
@@ -366,42 +399,44 @@ struct TFTView: View {
         let op = stat?["opTier"] as? String ?? "-"
         let id = d["id"] as? String ?? ""
         let open = store.openDeck == id
+        // OP.GG 메타 트렌드 한 줄: 방패 등급 · 이름 · 태그 | 유닛 초상 38 (비용 테두리, 핵심 1~3 번호) + 이름
         return VStack(alignment: .leading, spacing: 14) {
-        HStack(spacing: 14) {
-            Text(op).font(.system(size: 14, weight: .heavy)).frame(width: 40, height: 40)
-                .background(op == "OP" ? Theme.tier(1) : op == "S" ? Theme.accent : Theme.tier(3), in: RoundedRectangle(cornerRadius: 8))
+        HStack(spacing: 18) {
+            TierBadge(text: op, color: TierBadge.tft(op), w: 22)
             VStack(alignment: .leading, spacing: 8) {
-                Text((d["name"] as? [String: Any])?["ko_KR"] as? String ?? "?").font(.system(size: 15, weight: .bold))
-                DeckBadges(deck: d)
-                TraitRow(traits: TFTBoard.traits(d, stage: "final"), size: 22)
-                HStack(spacing: 4) {
-                    ForEach(Array(units.enumerated()), id: \.offset) { _, u in
-                        let key = u["key"] as? String ?? ""
-                        Group {
-                            if let url = dd.tftUnit(key) { Icon(url: url, size: 34) }
-                            else { Text(String(key.split(separator: "_").last?.prefix(2) ?? "?")).font(.system(size: 10)).frame(width: 34, height: 34).background(Theme.line, in: RoundedRectangle(cornerRadius: 7)) }
-                        }
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(u["isCore"] as? Bool == true ? Color.yellow : .clear, lineWidth: 2))
-                        .tftInfo(key, items: (u["items"] as? [Any] ?? []).compactMap { $0 as? String })
+                Text((d["name"] as? [String: Any])?["ko_KR"] as? String ?? "?").font(.system(size: 14, weight: .bold)).lineLimit(1)
+                DeckBadges(deck: d, scale: 1.1)
+            }.frame(width: 230, alignment: .leading)
+            Rectangle().fill(Theme.border).frame(width: 1, height: 52)
+            HStack(spacing: 12) {
+                ForEach(Array(units.enumerated()), id: \.offset) { i, u in
+                    let key = u["key"] as? String ?? ""
+                    let c = TFTBoard.costColor(dd.tftCost[key])
+                    VStack(spacing: 6) {
+                        Icon(url: dd.tftUnit(key), size: 38)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(c, lineWidth: 2))
+                            .overlay(alignment: .topLeading) {
+                                if u["isCore"] as? Bool == true {
+                                    Text("\(i + 1)").font(.system(size: 10, weight: .bold)).padding(.horizontal, 4).padding(.vertical, 1)
+                                        .background(c, in: UnevenRoundedRectangle(topLeadingRadius: 6, bottomTrailingRadius: 6))
+                                }
+                            }
+                        Text(dd.tftNames[key] ?? "?").font(.system(size: 12)).lineLimit(1).truncationMode(.tail).frame(width: 44)
                     }
+                    .tftInfo(key, items: (u["items"] as? [Any] ?? []).compactMap { $0 as? String })
                 }
             }
             Spacer()
-            Stat(title: "평균 등수", value: String(format: "%.2f", deck?["avgPlacement"] as? Double ?? 0))
-            Stat(title: "순방률", value: String(format: "%.0f%%", (deck?["top4Rate"] as? Double ?? 0) * 100))
-            Stat(title: "1등률", value: String(format: "%.0f%%", (deck?["winRate"] as? Double ?? 0) * 100))
-            VStack(spacing: 4) {
-                Button("팀 구성에 추가") { Task { await store.addTeam(d) } }
-                if let msg = store.teamAdded[id] { Text(msg).font(.system(size: 10)).foregroundStyle(msg.hasSuffix("✓") ? OV.teal : .orange) }
-            }
-            Text(open ? "⌃" : "⌄").foregroundStyle(Theme.sub)
+            Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.sub).rotationEffect(.degrees(open ? 180 : 0))
         }
         .contentShape(Rectangle())
         .onTapGesture { if open { store.openDeck = nil } else { Task { await store.openDeck(id) } } }
         if open { deckDetail(d) }
         }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 20).padding(.vertical, 14)
+        .background(OV.hex(0x232328), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border.opacity(0.6)))
     }
 }
 
@@ -410,7 +445,17 @@ extension TFTView {
     func deckDetail(_ d: [String: Any]) -> some View {
         let bu = store.buildUps[d["id"] as? String ?? ""]
         let units = TFTBoard.units(d, stage: store.deckStage, buildUp: bu)
-        return HStack(alignment: .top, spacing: 24) {
+        let deck = (d["stat"] as? [String: Any])?["deck"] as? [String: Any], id = d["id"] as? String ?? ""
+        return VStack(alignment: .leading, spacing: 16) {
+        HStack(spacing: 18) {
+            Stat(title: "평균 등수", value: String(format: "%.2f", deck?["avgPlacement"] as? Double ?? 0))
+            Stat(title: "순방률", value: String(format: "%.0f%%", (deck?["top4Rate"] as? Double ?? 0) * 100))
+            Stat(title: "1등률", value: String(format: "%.0f%%", (deck?["winRate"] as? Double ?? 0) * 100))
+            Spacer()
+            if let msg = store.teamAdded[id] { Text(msg).font(.system(size: 11)).foregroundStyle(msg.hasSuffix("✓") ? OV.teal : .orange) }
+            Button("팀 구성에 추가") { Task { await store.addTeam(d) } }
+        }
+        HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     ForEach(TFTBoard.stages(bu), id: \.0) { key, title in
@@ -444,6 +489,7 @@ extension TFTView {
                     }
                 }
             }
+        }
         }
     }
 }
