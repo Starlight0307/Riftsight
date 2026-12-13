@@ -435,7 +435,9 @@ struct TFTView: View {
         if open { deckDetail(d) }
         }
         .padding(.horizontal, 20).padding(.vertical, 14)
-        .background(OV.hex(0x232328), in: RoundedRectangle(cornerRadius: 12))
+        // OP.GG처럼 왼쪽에서 등급 색이 옅게 번지는 그라데이션
+        .background(LinearGradient(stops: [.init(color: TierBadge.tft(op).opacity(0.22), location: 0), .init(color: OV.hex(0x232328), location: 0.45)],
+                                   startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border.opacity(0.6)))
     }
 }
