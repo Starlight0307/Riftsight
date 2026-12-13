@@ -7,6 +7,8 @@ struct TFTDeckPanel: View {
     let scale: Double
     @ObservedObject private var dd = DDragon.shared
     var s: CGFloat { CGFloat(scale) }
+    @AppStorage("tftOnlyOwned") var onlyOwned = false
+    @AppStorage("tftSortOwned") var sortOwned = false
     static let line = OV.hex(0x3C3C48), sub = OV.hex(0x7B7A8E), divider = OV.hex(0x282830)
 
     static func tierColor(_ t: String) -> Color { t == "S" ? OV.hex(0xC7B9F2) : OV.grade(t) }
@@ -40,6 +42,7 @@ struct TFTDeckPanel: View {
     // 유닛 한 칸 36×62: 초상(비용색 테두리), 위에 별, 아래쪽에 아이템 12×12, 밑에 이름
     func unitCell(_ u: TFTBoard.Unit) -> some View {
         let c = TFTBoard.costColor(u.cost ?? dd.tftCost[u.key])
+        let have = model.owned[u.key, default: 0]
         return VStack(spacing: 10 * s) {
             Icon(url: u.icon ?? dd.tftUnit(u.key), size: 36 * s)
                 .clipShape(Rectangle())
@@ -54,6 +57,16 @@ struct TFTDeckPanel: View {
                         }
                     }.offset(y: 30 * s)
                 }
+                .overlay(alignment: .topLeading) {
+                    // 산 개수 (모서리 8·4·4·4, 비용 색 바탕)
+                    if have > 0 {
+                        Text("\(have)").font(.system(size: 10 * s, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 4 * s).padding(.vertical, 2 * s)
+                            .background(c, in: UnevenRoundedRectangle(topLeadingRadius: 8 * s, bottomLeadingRadius: 4 * s, bottomTrailingRadius: 4 * s, topTrailingRadius: 4 * s))
+                            .offset(x: -4 * s, y: -4 * s)
+                    }
+                }
+                .saturation(model.owned.isEmpty || have > 0 ? 1 : 0).opacity(model.owned.isEmpty || have > 0 ? 1 : 0.6)
                 .tftInfo(u.key)
             Text(dd.tftNames[u.key] ?? "?").font(.system(size: 12 * s)).lineLimit(1).fixedSize()
                 .frame(width: 36 * s).frame(height: 16 * s)
@@ -83,6 +96,11 @@ struct TFTDeckPanel: View {
             let deckUnits = (t.deck["units"] as? [[String: Any]] ?? []).compactMap(TFTBoard.unit)
             let stat = t.deck["stat"] as? [String: Any]
             VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 16 * s) {
+                    toggle("내가 가진 챔피언만 보기", $onlyOwned)
+                    toggle("많이 보유한 순으로 보기", $sortOwned)
+                }
+                .padding(.bottom, 8 * s)
                 // 제목 줄
                 HStack(spacing: 8 * s) {
                     tierBadge(stat?["opTier"] as? String ?? "-", 28 * s)
@@ -175,6 +193,22 @@ struct TFTDeckPanel: View {
         .padding(.top, 16 * s)
     }
 
+    // 스위치: 트랙 32×12 #31313C, 손잡이 16 (꺼짐 #515163, 켜짐 오른쪽 16px·강조색)
+    func toggle(_ label: String, _ on: Binding<Bool>) -> some View {
+        Button { withAnimation(.easeInOut(duration: 0.4)) { on.wrappedValue.toggle() } } label: {
+            HStack(spacing: 8 * s) {
+                Text(label).font(.system(size: 12 * s, weight: .bold))
+                Capsule().fill(OV.hex(0x31313C)).frame(width: 32 * s, height: 12 * s)
+                    .shadow(color: OV.hex(0x5383E8), radius: 1 * s)
+                    .overlay(alignment: .leading) {
+                        Circle().fill(on.wrappedValue ? OV.hex(0x5383E8) : OV.hex(0x515163)).frame(width: 16 * s, height: 16 * s)
+                            .shadow(color: .black.opacity(0.3), radius: 1, y: 1)
+                            .offset(x: on.wrappedValue ? 16 * s : 0)
+                    }
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).help("이번 판에 상점에서 산 챔피언 기준 (판 챔피언·회전초밥·전리품은 못 셈)")
+    }
+
     func pageButton(_ icon: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 11 * s, weight: .bold)).frame(width: 18 * s, height: 18 * s).padding(2 * s)
@@ -186,7 +220,7 @@ struct TFTDeckPanel: View {
     // 덱 변경 목록: 등급 · 이름 · 평균 등수 · 유닛 그림 (지금 덱은 ✓)
     func deckList(current: String?) -> some View {
         VStack(alignment: .leading, spacing: 4 * s) {
-            ForEach(Array(model.deckList.prefix(20).enumerated()), id: \.offset) { _, d in
+            ForEach(Array(model.shownDecks().prefix(20).enumerated()), id: \.offset) { _, d in
                 let id = d["id"] as? String, stat = d["stat"] as? [String: Any]
                 Button { model.pinnedDeck = id; model.deckListOpen = false } label: {
                     VStack(alignment: .leading, spacing: 3 * s) {

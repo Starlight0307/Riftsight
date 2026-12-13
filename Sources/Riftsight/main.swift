@@ -17,6 +17,21 @@ if CommandLine.arguments.contains("--selftest") {
     @Published var gold: League.Gold?
     @Published var info: [String] = []     // 게임 정보 창 줄(회복·억제기·피해 유형)
     @Published var deckListOpen = false
+    @Published var owned: [String: Int] = [:]  // 이번 판에 상점에서 산 챔피언 수 (판 것·회전초밥·전리품은 모름)
+    // 산 챔피언이 많이 든 덱부터 (같으면 원래 순서 = 메타 순위)
+    func decksByOwned(_ decks: [[String: Any]]) -> [[String: Any]] {
+        func n(_ d: [String: Any]) -> Int { Set((d["units"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String }).filter { owned[$0, default: 0] > 0 }.count }
+        return decks.enumerated().sorted { (n($0.1), -$0.0) > (n($1.1), -$1.0) }.map(\.1)
+    }
+    // 덱 고르기 목록: 토글에 따라 산 챔피언이 든 덱만 / 많이 든 순
+    func shownDecks() -> [[String: Any]] {
+        let d = UserDefaults.standard
+        var list = d.bool(forKey: "tftSortOwned") ? decksByOwned(deckList) : deckList
+        if d.bool(forKey: "tftOnlyOwned") && !owned.isEmpty {
+            list = list.filter { ($0["units"] as? [[String: Any]] ?? []).contains { owned[$0["key"] as? String ?? "", default: 0] > 0 } }
+        }
+        return list
+    }
     @Published var deckExpanded = false    // 덱 창 ⌄ 펼침 (핵심 유닛 아이템·레벨별 배치)
     @Published var deckPage = 0
     @Published var deckList: [[String: Any]] = []  // 덱 정보 창 이름을 누르면 펼치는 메타 덱 목록
@@ -50,6 +65,9 @@ enum Pref {
     var rawDecks: [[String: Any]]?
     var champIds: [String: Int] = [:]
     var lolAugCache: [String: AugmentOCR.Keyed] = [:]
+    var lastShop: [(key: String, x: CGFloat)] = []
+    var pendingBuy: [(key: String, x: CGFloat)] = []  // 한 번 비어 보인 칸: 다음 읽기에서도 비어 있어야 구매로 셈 (글자 인식 한 번 놓침과 구별)
+    var lastLevel = 0
 
     func applicationDidFinishLaunching(_ n: Notification) {
         UserDefaults.standard.register(defaults: Pref.defaults)
@@ -260,11 +278,18 @@ enum Pref {
                 // 왼쪽 시너지 목록에서 내 시너지와 개수 ("5 Ionic Spark", 이름 아래 "1 / 2")
                 let mine = TFTShop.myTraits(lines, key: dd.traitKey)
                 let seen = Set(mine.keys)
+                // 새 판: 화면 레벨이 줄면(다음 판 1~2레벨) 산 챔피언 기록을 비움
+                let lvNow = lines.lazy.filter { $0.0.hasSuffix("레벨") }.compactMap { l in Int(l.0.replacingOccurrences(of: " ", with: "").dropLast(2)) }.first { (1...10).contains($0) }
+                if let lvNow { if lvNow < lastLevel { model.owned = [:] }; lastLevel = lvNow }
+                let shopNow = TFTShop.shop(lines, aspect: NSScreen.main.map { $0.frame.width / $0.frame.height } ?? 1.6, champ: dd.tftChampKey)
+                trackPurchases(shopNow)
                 let advice = OPGG.closestDecks(seen: seen, decks: rawDecks ?? [], name: { names[$0] })
                 model.lines = advice.lines.isEmpty ? (decks ?? []) : advice.lines
                 if model.deckList.isEmpty { model.deckList = rawDecks ?? [] }
                 // 배치도: 가까운 덱(시너지를 못 읽었으면 1위 메타 덱)을 지금 레벨 단계로
-                if let deck = rawDecks?.first(where: { $0["id"] as? String == model.pinnedDeck && model.pinnedDeck != nil }) ?? advice.best ?? rawDecks?.first {
+                if let deck = rawDecks?.first(where: { $0["id"] as? String == model.pinnedDeck && model.pinnedDeck != nil })
+                    ?? (UserDefaults.standard.bool(forKey: "tftSortOwned") ? model.decksByOwned(rawDecks ?? []).first : nil)
+                    ?? advice.best ?? rawDecks?.first {
                     let bu = await OPGG.buildUp(deckId: deck["id"] as? String ?? "")
                     // 단독 TFT 앱은 레벨을 안 알려 주므로 화면 왼쪽 아래 "7레벨" 글자에서 읽는다
                     let seenLevel = lines.lazy.filter { $0.0.hasSuffix("레벨") }.compactMap { l in Int(l.0.replacingOccurrences(of: " ", with: "").dropLast(2)) }.first { (1...10).contains($0) }
@@ -281,7 +306,7 @@ enum Pref {
                     model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck, boards)
                     // 상점: 이 덱 챔피언(모든 단계) 테두리, 레벨 8까지는 시너지 배지 (OP.GG 처럼 9부터 숨김)
                     let deckKeys = Set((deck["units"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String } + bu.values.flatMap { $0.units.map(\.key) })
-                    model.shop = TFTShop.shop(lines, aspect: NSScreen.main.map { $0.frame.width / $0.frame.height } ?? 1.6, champ: dd.tftChampKey).map { s in
+                    model.shop = shopNow.map { s in
                         TFTShop.Card(key: s.key, box: s.box, gap: s.gap, inDeck: deckKeys.contains(s.key),
                                      mark: (level ?? 0) >= 9 ? nil : TFTShop.mark(s.key, mine: mine, champTraits: dd.tftChampTraits, levels: dd.tftTraitLevels))
                     }
@@ -329,12 +354,25 @@ enum Pref {
             spellsSetFor = nil  // 다음 판 챔프 선택에서 다시 넣도록
             itemSetFor = nil
             model.tftDeck = nil
+            model.owned = [:]
             model.card = nil
             model.info = []
             model.gold = nil
             model.lines = []
             model.augments = []
         }
+    }
+
+    func trackPurchases(_ shop: [(key: String, box: CGRect, gap: CGFloat)]) {
+        let now = shop.map { (key: $0.key, x: $0.box.minX) }
+        guard let gap = shop.first?.gap else { pendingBuy = []; return }  // 상점이 안 보이면 지난 상점을 그대로 기억
+        // 지난번 비어 보인 칸이 여전히 비어 있으면 산 것
+        let confirmed = pendingBuy.filter { b in !now.contains { abs($0.x - b.x) < gap * 0.3 } }
+        for b in confirmed { model.owned[b.key, default: 0] += 1 }
+        let base = lastShop.filter { e in !confirmed.contains { $0.key == e.key && $0.x == e.x } }
+        pendingBuy = TFTShop.bought(prev: base, now: now, gap: gap)
+        // 비어 보인 칸은 다음 비교 때도 있던 것으로 두어, 한 번 놓친 글자가 다시 보여도 구매로 세지 않게
+        lastShop = now + pendingBuy
     }
 
     static let deniedLine = "증강체  화면 기록 권한이 없어 읽지 못해요 — 허용 후 메뉴바 ◈ 종료·다시 실행"

@@ -55,6 +55,17 @@ enum TFTShop {
         return row.map { ($0.key, $0.box, gap) }
     }
 
+    // 산 카드 찾기: 지난번 상점에 있던 카드 한 장의 자리가 비고, 나머지 카드는 같은 자리에 그대로면(리롤 아님) 그 카드를 산 것.
+    // x = 이름 줄 왼쪽(Vision 정규화), gap = 카드 폭. 상점이 안 보이거나(카드 0~1장) 리롤이면 빈 배열
+    static func bought(prev: [(key: String, x: CGFloat)], now: [(key: String, x: CGFloat)], gap: CGFloat) -> [(key: String, x: CGFloat)] {
+        func at(_ list: [(key: String, x: CGFloat)], _ x: CGFloat) -> String? { list.first { abs($0.x - x) < gap * 0.3 }?.key }
+        let kept = prev.filter { at(now, $0.x) == $0.key }
+        let gone = prev.filter { at(now, $0.x) == nil }
+        // 나머지가 모두 그대로이고 새 카드가 끼어들지 않았을 때만 (리롤·화면 가림과 구별)
+        guard !kept.isEmpty, kept.count + gone.count == prev.count, now.count == kept.count else { return [] }
+        return gone
+    }
+
     static func mark(_ champ: String, mine: [String: Int], champTraits: [String: [String]], levels: [String: [Int]]) -> Mark? {
         let marks = (champTraits[champ] ?? []).compactMap { t -> Mark? in
             guard let lv = levels[t], let first = lv.first, first > 1 else { return nil }  // 고유 시너지(1명) 제외
@@ -84,6 +95,11 @@ enum TFTShop {
         let m = mark("J", mine: mine, champTraits: ct, levels: lv)
         assert(m?.trait == "BG" && m?.count == 2 && m?.up == true, "mark up")
         assert(mark("L", mine: [:], champTraits: ct, levels: lv).map { ($0.count, $0.next, $0.up) } ?? (0, 0, true) == (1, 2, false), "mark progress")
+        let p: [(key: String, x: CGFloat)] = [("A", 0.30), ("B", 0.38), ("C", 0.46), ("D", 0.54), ("E", 0.62)]
+        assert(bought(prev: p, now: [("A", 0.30), ("C", 0.461), ("D", 0.54), ("E", 0.62)], gap: 0.08).map(\.key) == ["B"], "산 카드")
+        assert(bought(prev: p, now: [("F", 0.30), ("G", 0.38), ("C", 0.46), ("H", 0.54), ("I", 0.62)], gap: 0.08).isEmpty, "리롤은 구매 아님")
+        assert(bought(prev: p, now: [], gap: 0.08).isEmpty, "상점 안 보임")
+        assert(bought(prev: p, now: p, gap: 0.08).isEmpty, "그대로")
         print("TFTShop self-test OK")
     }
 }
