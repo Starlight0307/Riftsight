@@ -1,16 +1,18 @@
 import SwiftUI
 
-// OP.GG TFT 오버레이 "MetaTrends" 창과 같은 짜임: 덱 이름·덱 변경 → 유닛 줄 → 시너지 → 초반·중반·후반 배치 → 챔피언별 아이템
+// OP.GG TFT 오버레이 덱 창(tft-deck-info)과 같은 짜임·값 (CSS px 그대로, 창 배율은 Panel 쪽):
+// 제목 줄(등급 28 · 이름 15 굵게 · 다른 덱 보기/새로고침) → 태그·시너지 칩 → 핵심/시너지 유닛 구간 → 유닛 36×62 칸 + ⌄ → 펼침
 struct TFTDeckPanel: View {
     @ObservedObject var model: Model
     let scale: Double
     @ObservedObject private var dd = DDragon.shared
     var s: CGFloat { CGFloat(scale) }
+    static let line = OV.hex(0x3C3C48), sub = OV.hex(0x7B7A8E), divider = OV.hex(0x282830)
 
-    static func tierColor(_ t: String) -> Color { OV.grade(t) }
+    static func tierColor(_ t: String) -> Color { t == "S" ? OV.hex(0xC7B9F2) : OV.grade(t) }
 
     func tierBadge(_ t: String, _ size: CGFloat) -> some View {
-        Text(t).font(.system(size: size * 0.5, weight: .heavy)).foregroundStyle(.white)
+        Text(t).font(.system(size: size * 0.5, weight: .heavy)).foregroundStyle(t == "S" ? .black : .white)
             .frame(width: size, height: size).background(Self.tierColor(t), in: RoundedRectangle(cornerRadius: size * 0.2))
     }
 
@@ -23,73 +25,162 @@ struct TFTDeckPanel: View {
             .tftInfo(key)
     }
 
+    // 파란 버튼 (패딩 6·8, 모서리 4, 아이콘 + 12px 굵게)
+    func blueButton(_ icon: String, _ text: String?, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 2 * s) {
+                Image(systemName: icon).font(.system(size: 12 * s, weight: .bold)).frame(width: 16 * s, height: 16 * s)
+                if let text { Text(text).font(.system(size: 12 * s, weight: .bold)) }
+            }
+            .foregroundStyle(.white).padding(.horizontal, 8 * s).padding(.vertical, 6 * s)
+            .background(OV.hex(0x006AFD), in: RoundedRectangle(cornerRadius: 4 * s))
+        }.buttonStyle(.plain)
+    }
+
+    // 유닛 한 칸 36×62: 초상(비용색 테두리), 위에 별, 아래쪽에 아이템 12×12, 밑에 이름
+    func unitCell(_ u: TFTBoard.Unit) -> some View {
+        let c = TFTBoard.costColor(u.cost ?? dd.tftCost[u.key])
+        return VStack(spacing: 10 * s) {
+            Icon(url: u.icon ?? dd.tftUnit(u.key), size: 36 * s)
+                .clipShape(Rectangle())
+                .overlay(Rectangle().stroke(c, lineWidth: 2 * s))
+                .overlay(alignment: .top) {
+                    if u.stars > 1 { Text(String(repeating: "★", count: u.stars)).font(.system(size: 9 * s)).foregroundStyle(OV.hex(0x00AE0A)).offset(y: -6 * s) }
+                }
+                .overlay(alignment: .top) {
+                    HStack(spacing: 1 * s) {
+                        ForEach(Array(u.items.prefix(3).enumerated()), id: \.offset) { _, i in
+                            Icon(url: dd.tftItems[i]?.icon, size: 12 * s).clipShape(RoundedRectangle(cornerRadius: 2 * s))
+                        }
+                    }.offset(y: 30 * s)
+                }
+                .tftInfo(u.key)
+            Text(dd.tftNames[u.key] ?? "?").font(.system(size: 12 * s)).lineLimit(1).fixedSize()
+                .frame(width: 36 * s).frame(height: 16 * s)
+        }
+        .frame(width: 36 * s, height: 62 * s, alignment: .top)
+    }
+
+    // 핵심 유닛 | 시너지 유닛 구간 줄: 세로선 2×12, 아래 테두리 2px, 가운데 알약 라벨
+    func sectionRow(_ n: Int) -> some View {
+        let vline = Rectangle().fill(Self.line).frame(width: 2 * s, height: 12 * s)
+        func part(_ w: CGFloat, _ label: String) -> some View {
+            Rectangle().fill(Self.line).frame(width: w * s, height: 2 * s).frame(height: 12 * s, alignment: .bottom)
+                .overlay(alignment: .bottom) {
+                    Text(label).font(.system(size: 12 * s)).fixedSize().padding(.horizontal, 4 * s).padding(.vertical, 4 * s)
+                        .background(Self.line, in: RoundedRectangle(cornerRadius: 8 * s)).offset(y: 12 * s)
+                }
+        }
+        return HStack(spacing: 0) {
+            vline; part(124, "핵심 유닛"); vline
+            if n > 3 { part(CGFloat(36 * (n - 3) + 8 * max(0, n - 4) + 2), "시너지 유닛"); vline }
+        }
+        .padding(.bottom, 12 * s)  // 아래로 튀어나온 라벨 자리
+    }
+
     var body: some View {
         if let t = model.tftDeck {
             let deckUnits = (t.deck["units"] as? [[String: Any]] ?? []).compactMap(TFTBoard.unit)
-            let stat = t.deck["stat"] as? [String: Any], st = stat?["deck"] as? [String: Any]
-            VStack(alignment: .leading, spacing: 8 * s) {
-                // 머리: 등급 · 이름 · 덱 변경
-                HStack(spacing: 6 * s) {
-                    tierBadge(stat?["opTier"] as? String ?? "-", 20 * s)
-                    Text(t.name).font(.system(size: 13 * s, weight: .bold))
-                    DeckBadges(deck: t.deck, scale: scale)
-                    Spacer(minLength: 10 * s)
-                    if model.pinnedDeck != nil {
-                        Button { model.pinnedDeck = nil } label: { Text("자동 ✕").font(.system(size: 10 * s, weight: .bold)).foregroundStyle(OV.sub) }
-                            .buttonStyle(.plain).help("자동(가까운 덱)으로 돌아가기")
+            let stat = t.deck["stat"] as? [String: Any]
+            VStack(alignment: .leading, spacing: 0) {
+                // 제목 줄
+                HStack(spacing: 8 * s) {
+                    tierBadge(stat?["opTier"] as? String ?? "-", 28 * s)
+                    Text(t.name).font(.system(size: 15 * s, weight: .bold)).lineLimit(1).frame(height: 22 * s)
+                    Spacer(minLength: 8 * s)
+                    HStack(spacing: 4 * s) {
+                        blueButton("square.stack.3d.up", model.deckListOpen ? "닫기" : "다른 덱 보기") { model.deckListOpen.toggle() }
+                        // 새로고침 = 눌러 고른 덱을 풀고 자동(지금 보드에 가까운 덱)으로
+                        blueButton("arrow.clockwise", nil) { model.pinnedDeck = nil; model.deckListOpen = false }
                     }
-                    Button { model.deckListOpen.toggle() } label: {
-                        Text(model.deckListOpen ? "닫기" : "덱 변경").font(.system(size: 11 * s, weight: .bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 8 * s).padding(.vertical, 4 * s)
-                            .background(OV.hex(0x006AFD), in: RoundedRectangle(cornerRadius: 4 * s))
-                    }.buttonStyle(.plain)
                 }
+                .padding(.bottom, 12 * s)
                 if model.deckListOpen { deckList(current: t.deck["id"] as? String) } else {
-                    if let st {
-                        Text(String(format: "평균 %.2f등 · 순방 %.0f%% · 1등 %.0f%%", st["avgPlacement"] as? Double ?? 0,
-                                    (st["top4Rate"] as? Double ?? 0) * 100, (st["winRate"] as? Double ?? 0) * 100))
-                            .font(.system(size: 11 * s, weight: .medium)).foregroundStyle(Color(white: 0.8))
-                    }
-                    // 최종 덱 유닛 줄 (이름 포함)
-                    HStack(alignment: .top, spacing: 5 * s) {
-                        ForEach(Array(deckUnits.enumerated()), id: \.offset) { _, u in
-                            VStack(spacing: 2 * s) {
-                                unitIcon(u.key, 30 * s, stars: u.stars)
-                                Text(dd.tftNames[u.key] ?? "?").font(.system(size: 9 * s)).lineLimit(1).frame(width: 34 * s)
+                    // 태그 · 시너지 칩
+                    HStack(spacing: 4 * s) {
+                        DeckBadges(deck: t.deck, scale: scale)
+                        Spacer(minLength: 8 * s)
+                        HStack(spacing: 2 * s) {
+                            ForEach(Array(t.traits.filter { $0.style > 0 }.enumerated()), id: \.offset) { _, tr in
+                                HStack(spacing: 4 * s) {
+                                    WebImage(url: tr.icon ?? dd.tftTraitIcon(tr.key)).colorMultiply(TraitRow.color(tr.style)).frame(width: 12 * s, height: 12 * s)
+                                    Text("\(tr.count)").font(.system(size: 12 * s, weight: .bold)).foregroundStyle(TraitRow.color(tr.style))
+                                }
+                                .padding(.horizontal, 8 * s).padding(.vertical, 4 * s)
+                                .background(OV.hex(0x1C1C1F), in: Capsule())
+                                .help(dd.tftNames[tr.key] ?? tr.key)
                             }
-                        }
+                        }.padding(.trailing, 4 * s)
                     }
-                    TraitRow(traits: t.traits, size: 18 * s)
-                    // 초반·중반·후반 배치 (지금 레벨에 가까운 것 강조)
-                    HStack(alignment: .top, spacing: 10 * s) {
-                        ForEach(Array(t.boards.enumerated()), id: \.offset) { _, b in
-                            VStack(alignment: .leading, spacing: 3 * s) {
-                                Text(b.label).font(.system(size: 10 * s, weight: .bold)).foregroundStyle(b.current ? OV.teal : OV.sub)
-                                TFTBoard(units: b.units, cell: 19 * s)
-                            }
-                            .padding(4 * s)
-                            .overlay(RoundedRectangle(cornerRadius: 6 * s).stroke(b.current ? OV.teal : .clear, lineWidth: 1.5))
-                        }
+                    .padding(.bottom, 18 * s)
+                    sectionRow(deckUnits.count).padding(.bottom, 16 * s)
+                    HStack(alignment: .top, spacing: 8 * s) {
+                        ForEach(Array(deckUnits.enumerated()), id: \.offset) { _, u in unitCell(u) }
+                        Spacer(minLength: 0)
+                        Button { model.deckExpanded.toggle() } label: {
+                            Image(systemName: "chevron.down").font(.system(size: 14 * s, weight: .bold)).foregroundStyle(Self.sub)
+                                .rotationEffect(.degrees(model.deckExpanded ? 180 : 0)).frame(width: 24 * s, height: 36 * s).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
                     }
-                    // 챔피언별 아이템: 덱에 적힌 아이템, 없으면 OP.GG 최다 조합(흐리게)
-                    VStack(alignment: .leading, spacing: 3 * s) {
-                        Text("챔피언 아이템").font(.system(size: 10 * s, weight: .bold)).foregroundStyle(OV.sub)
-                        LazyVGrid(columns: [GridItem(.fixed(150 * s), alignment: .leading), GridItem(.fixed(150 * s), alignment: .leading)], alignment: .leading, spacing: 3 * s) {
-                            ForEach(Array(deckUnits.enumerated()), id: \.offset) { _, u in
-                                let items = u.items.isEmpty ? dd.tftBuilds[u.key]?.first?.items ?? [] : u.items
-                                HStack(spacing: 3 * s) {
-                                    unitIcon(u.key, 20 * s)
-                                    Text(dd.tftNames[u.key] ?? "?").font(.system(size: 10 * s)).lineLimit(1).frame(width: 52 * s, alignment: .leading)
+                    if model.deckExpanded { expanded(deckUnits, boards: t.boards) }
+                }
+            }
+        }
+    }
+
+    // 펼침: 위 1px 선 아래 쪽 넘김 — 1쪽 핵심 유닛 아이템 표(OP.GG), 2쪽 레벨별 배치(Riftsight)
+    func expanded(_ units: [TFTBoard.Unit], boards: [(label: String, units: [TFTBoard.Unit], current: Bool)]) -> some View {
+        let pages = boards.isEmpty ? 1 : 2, page = min(model.deckPage, pages - 1)
+        return VStack(alignment: .leading, spacing: 12 * s) {
+            if page == 0 {
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 12 * s) {
+                    ForEach(Array(units.prefix(6).enumerated()), id: \.offset) { _, u in
+                        let items = u.items.isEmpty ? dd.tftBuilds[u.key]?.first?.items ?? [] : u.items
+                        HStack(alignment: .center, spacing: 12 * s) {
+                            Icon(url: u.icon ?? dd.tftUnit(u.key), size: 36 * s).clipShape(Rectangle())
+                                .overlay(Rectangle().stroke(TFTBoard.costColor(u.cost ?? dd.tftCost[u.key]), lineWidth: 2 * s)).tftInfo(u.key)
+                            VStack(alignment: .leading, spacing: 4 * s) {
+                                Text(dd.tftNames[u.key] ?? "?").font(.system(size: 12 * s))
+                                HStack(spacing: 4 * s) {
                                     ForEach(Array(items.enumerated()), id: \.offset) { _, i in
-                                        Icon(url: dd.tftItems[i]?.icon, size: 18 * s).help(dd.tftItems[i]?.name ?? i)
+                                        Icon(url: dd.tftItems[i]?.icon, size: 24 * s).clipShape(RoundedRectangle(cornerRadius: 4 * s)).help(dd.tftItems[i]?.name ?? i)
                                     }
                                 }.opacity(u.items.isEmpty ? 0.6 : 1)
                             }
                         }
                     }
                 }
+            } else {
+                HStack(alignment: .top, spacing: 10 * s) {
+                    ForEach(Array(boards.enumerated()), id: \.offset) { _, b in
+                        VStack(alignment: .leading, spacing: 3 * s) {
+                            Text(b.label).font(.system(size: 12 * s, weight: .bold)).foregroundStyle(b.current ? OV.teal : Self.sub)
+                            TFTBoard(units: b.units, cell: 19 * s)
+                        }
+                    }
+                }
+            }
+            if pages > 1 {
+                HStack(spacing: 8 * s) {
+                    Spacer()
+                    pageButton("chevron.left", enabled: page > 0) { model.deckPage = page - 1 }
+                    Text("\(page + 1) / \(pages)").font(.system(size: 12 * s)).foregroundStyle(Self.sub)
+                    pageButton("chevron.right", enabled: page < pages - 1) { model.deckPage = page + 1 }
+                    Spacer()
+                }
             }
         }
+        .padding(.top, 12 * s)
+        .overlay(alignment: .top) { Rectangle().fill(Self.divider).frame(height: 1) }
+        .padding(.top, 16 * s)
+    }
+
+    func pageButton(_ icon: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 11 * s, weight: .bold)).frame(width: 18 * s, height: 18 * s).padding(2 * s)
+                .foregroundStyle(enabled ? .white : Self.sub)
+                .background(enabled ? OV.hex(0x32323C) : .clear, in: RoundedRectangle(cornerRadius: 4 * s))
+        }.buttonStyle(.plain).disabled(!enabled)
     }
 
     // 덱 변경 목록: 등급 · 이름 · 평균 등수 · 유닛 그림 (지금 덱은 ✓)

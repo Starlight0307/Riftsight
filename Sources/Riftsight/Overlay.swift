@@ -32,7 +32,7 @@ struct OverlayView: View {
                 let best = model.augments.filter { rank($0.tier) <= 2 }.min { rank($0.tier) < rank($1.tier) }
                 ShopMarks(cards: model.shop, size: geo.size)
                 ForEach(model.augments) { a in
-                    AugmentBand(hit: a, recommended: a.id == best?.id, scale: scale, width: geo.size.height * 0.29)
+                    AugmentBand(hit: a, recommended: a.id == best?.id, scale: scale, width: geo.size.height * 0.278)  // OP.GG 카드 폭 292 ÷ 게임 높이 1050
                         // shortcut: 카드 위치는 이름 줄에서 화면 높이 비율로 추정(롤 증강체 카드 기준, 3440×1440 에서 잼), TFT 카드는 어긋날 수 있음
                         .position(x: a.box.midX * geo.size.width,
                                   y: (1 - a.box.midY) * geo.size.height - geo.size.height * 0.226 - 30 * scale)
@@ -80,7 +80,7 @@ struct PanelsView: View {
             }
         case "tft":
             if model.card == nil, model.tftDeck != nil {
-                Panel(title: "덱 정보", scale: scale, opacity: opacity, kind: kind, width: 560, bg: .black) { TFTDeckPanel(model: model, scale: scale) }
+                Panel(title: "", scale: scale * 0.8, opacity: opacity, kind: kind, width: 536, bg: .black, pad: 16) { TFTDeckPanel(model: model, scale: scale * 0.8) }
             }
         default:  // lines: 로딩·TFT 시너지·오류 같은 글줄
             if model.card == nil, !model.lines.isEmpty {
@@ -122,12 +122,24 @@ struct Panel<C: View>: View {
     var kind = ""
     var width: CGFloat = 300  // 덱 정보(배치도 3개)는 넓게
     var bg = OV.bg  // TFT 덱 창은 OP.GG처럼 검정
+    var pad: CGFloat = 12
     @ViewBuilder let content: C
     @AppStorage("overlaySettingsOpen") var settingsOpen = false
     @AppStorage("overlayInteract") var interact = false  // Shift+Tab 조작 모드: 이때만 클릭·끌기를 받음
     var s: CGFloat { CGFloat(scale) }
     var body: some View {
         VStack(alignment: .leading, spacing: 8 * s) {
+            // 제목 없는 창(TFT 덱)은 조작 모드에서만 끌기 줄을 보임
+            if !title.isEmpty || interact { header }
+            content
+        }
+        .padding(pad * s)
+        .frame(width: width * s, alignment: .leading)
+        .background(bg.opacity(opacity), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(interact ? OV.gold.opacity(0.8) : bg == .black ? .clear : OV.stroke))
+    }
+
+    var header: some View {
             HStack(spacing: 6 * s) {
                 Text(title).font(.system(size: 13 * s, weight: .bold))
                 Spacer()
@@ -142,12 +154,6 @@ struct Panel<C: View>: View {
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
                 .onChanged { _ in (NSApp.delegate as? App)?.dragPanel(kind) }
                 .onEnded { _ in (NSApp.delegate as? App)?.endPanelDrag(kind) })
-            content
-        }
-        .padding(12 * s)
-        .frame(width: width * s, alignment: .leading)
-        .background(bg.opacity(opacity), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(interact ? OV.gold.opacity(0.8) : bg == .black ? .clear : OV.stroke))
     }
 }
 
@@ -342,36 +348,42 @@ struct GoldPanel: View {
 }
 
 // 증강체 카드 위 띠: 아이콘 · 이름(추천) · 한 줄 평 · 등급 칸
+// 증강체 카드: OP.GG tft-augments 와 같은 짜임 — [등급 24][아이콘 24][이름 12 굵게][추천 금색 알약], 추천이면 금색 테두리 + 이유 띠
 struct AugmentBand: View {
     let hit: AugmentHit, recommended: Bool, scale: Double, width: CGFloat
     var s: CGFloat { CGFloat(scale) }
     var graded: Bool { AugmentOCR.order.contains(hit.tier) }
+    static let gold = OV.hex(0xF2C94C)
     var body: some View {
-        HStack(spacing: 8 * s) {
-            if hit.icon != nil { Icon(url: hit.icon, size: 26 * s) }
-            VStack(alignment: .leading, spacing: 2 * s) {
-                HStack(spacing: 5 * s) {
-                    Text(hit.name).font(.system(size: 12 * s, weight: .bold)).lineLimit(1)
-                    if recommended {
-                        Text("추천").font(.system(size: 9 * s, weight: .bold)).foregroundStyle(OV.teal)
-                            .padding(.horizontal, 5 * s).padding(.vertical, 1 * s)
-                            .background(OV.teal.opacity(0.15), in: Capsule())
-                    }
+        VStack(alignment: .leading, spacing: 12 * s) {
+            HStack(spacing: 8 * s) {
+                Text(graded ? hit.tier : "-").font(.system(size: 12 * s, weight: .heavy)).minimumScaleFactor(0.6).lineLimit(1).foregroundStyle(.black)
+                    .frame(width: 24 * s, height: 24 * s)
+                    .background(graded ? OV.grade(hit.tier) : Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 4 * s))
+                if hit.icon != nil { Icon(url: hit.icon, size: 24 * s).clipShape(RoundedRectangle(cornerRadius: 4 * s)) }
+                Text(hit.name).font(.system(size: 12 * s, weight: .bold)).lineLimit(1).opacity(graded ? 1 : 0.5)
+                Spacer(minLength: 0)
+                if recommended {
+                    Text("추천").font(.system(size: 11 * s, weight: .bold)).foregroundStyle(OV.hex(0x1A1306))
+                        .padding(.horizontal, 6 * s).padding(.vertical, 1 * s)
+                        .background(Self.gold, in: RoundedRectangle(cornerRadius: 4 * s))
                 }
-                Text([hit.note, hit.blurb].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.system(size: 10 * s)).foregroundStyle(OV.sub).lineLimit(1)
             }
-            Spacer(minLength: 0)
-            Text(graded ? hit.tier : "-").font(.system(size: 13 * s, weight: .heavy)).minimumScaleFactor(0.6).lineLimit(1).foregroundStyle(OV.grade(hit.tier))
-                .frame(width: 26 * s, height: 26 * s)
-                .background(OV.grade(hit.tier).opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(OV.grade(hit.tier).opacity(0.7)))
+            // 이유 띠: 우리 추천은 덱 궁합이 아니라 등급 기준이라 그 근거를 적음
+            let why = [hit.note, hit.blurb].filter { !$0.isEmpty }.joined(separator: " · ")
+            if recommended || !why.isEmpty {
+                Text(why.isEmpty ? "세 장 중 등급이 가장 높아요" : why).font(.system(size: 11 * s, weight: .bold)).lineLimit(1)
+                    .foregroundStyle(recommended ? Self.gold : OV.sub)
+                    .padding(.horizontal, 8 * s).padding(.vertical, 4 * s)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(recommended ? Self.gold.opacity(0.12) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 4 * s))
+            }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 10 * s).padding(.vertical, 7 * s)
+        .padding(12 * s)
         .frame(width: width)
-        .background(OV.bg.opacity(0.94), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(recommended ? OV.grade(hit.tier).opacity(0.8) : OV.stroke))
+        .background(.black, in: RoundedRectangle(cornerRadius: 8 * s))
+        .overlay(RoundedRectangle(cornerRadius: 8 * s).stroke(recommended ? Self.gold : .black.opacity(0.9), lineWidth: 2))
     }
 }
 
@@ -428,7 +440,7 @@ struct TFTBoard: View {
     static func badges(_ deck: [String: Any]) -> [(String, Color, Color)] {
         let b = Dictionary((deck["badge"] as? [[String: Any]] ?? []).compactMap { x in (x["key"] as? String).map { ($0, x["value"]) } }, uniquingKeysWith: { a, _ in a })
         var out: [(String, Color, Color)] = []
-        if let r = b["reroll"] as? Int { out.append(("리롤 \(r)", OV.teal, OV.hex(0x153E3A))) }
+        if let r = b["reroll"] as? Int { out.append(("↻ 리롤 \(r)", OV.teal, OV.hex(0x153E3A))) }
         if let d = b["difficulty"] as? Int, let t = [1: ("쉬움", OV.hex(0x75A254), OV.hex(0x243E20)), 2: ("보통", OV.gold, OV.hex(0x3E3420)),
                                                        3: ("어려움", OV.red, OV.hex(0x3E2026))][d] { out.append(t) }
         return out
@@ -446,8 +458,8 @@ struct TFTBoard: View {
     @ObservedObject private var dd = DDragon.shared
 
     static func costColor(_ c: Int?) -> Color {
-        [1: Color(white: 0.6), 2: Color(red: 0.2, green: 0.75, blue: 0.4), 3: Color(red: 0.25, green: 0.55, blue: 1),
-         4: Color(red: 0.75, green: 0.35, blue: 0.95), 5: Color(red: 1, green: 0.75, blue: 0.2)][c ?? 0] ?? Color(white: 0.4)
+        [1: OV.hex(0x9AA4AF), 2: OV.hex(0x00AE0A), 3: OV.hex(0x0093FF), 4: OV.hex(0xE537A2), 5: OV.hex(0xEB9C00),
+         6: OV.hex(0xDBFFC3), 7: OV.hex(0xBC7BF6)][c ?? 0] ?? Color(white: 0.4)
     }
 
     var body: some View {
@@ -525,9 +537,10 @@ struct DeckBadges: View {
         let s = CGFloat(scale)
         HStack(spacing: 5 * s) {
             ForEach(Array(TFTBoard.badges(deck).enumerated()), id: \.offset) { _, b in
-                Text(b.0).font(.system(size: 10 * s, weight: .bold)).foregroundStyle(b.1)
-                    .padding(.horizontal, 6 * s).padding(.vertical, 2 * s)
-                    .background(b.2, in: RoundedRectangle(cornerRadius: 4))
+                Text(b.0).font(.system(size: 11 * s, weight: .bold)).foregroundStyle(b.1)
+                    .padding(.horizontal, 7 * s).frame(height: 18 * s)
+                    .background(b.2, in: Capsule())
+                    .overlay(Capsule().stroke(b.1 == OV.teal ? OV.teal.opacity(0.7) : .clear))
             }
         }
     }

@@ -17,6 +17,8 @@ if CommandLine.arguments.contains("--selftest") {
     @Published var gold: League.Gold?
     @Published var info: [String] = []     // 게임 정보 창 줄(회복·억제기·피해 유형)
     @Published var deckListOpen = false
+    @Published var deckExpanded = false    // 덱 창 ⌄ 펼침 (핵심 유닛 아이템·레벨별 배치)
+    @Published var deckPage = 0
     @Published var deckList: [[String: Any]] = []  // 덱 정보 창 이름을 누르면 펼치는 메타 덱 목록
     @Published var pinnedDeck: String?     // 눌러 고른 덱 id, nil 이면 자동(가까운 덱·1위 덱)
     @Published var shop: [TFTShop.Card] = []  // TFT 상점 카드 표시 (덱 챔피언·시너지)
