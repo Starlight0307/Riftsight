@@ -1,12 +1,14 @@
 import AppKit
 import SwiftUI
 
-// 앱 본창: OP.GG 데스크톱 앱처럼 왼쪽 게임 줄 + 라인별 티어 / 메타 덱
+// 앱 본창: OP.GG 데스크톱 앱(맥 3.4.4 화면에서 뽑은 색)처럼 왼쪽 아이콘 줄 66 + 홈(배너·게임 카드) / 라인별 티어 / 메타 덱
 enum Theme {
-    static let bg = Color(red: 0.11, green: 0.11, blue: 0.12)
-    static let card = Color(red: 0.16, green: 0.16, blue: 0.18)
+    static let bg = OV.hex(0x1C1C1F)
+    static let card = OV.hex(0x28282F)
+    static let border = OV.hex(0x32323D)
     static let line = Color.white.opacity(0.06)
-    static let accent = Color(red: 0.33, green: 0.51, blue: 0.91)
+    static let accent = OV.hex(0x2D69F4)
+    static let icon = OV.hex(0x52515E)
     static let sub = Color.white.opacity(0.55)
 
     static func tier(_ t: Int) -> Color {
@@ -16,8 +18,8 @@ enum Theme {
 
 // 이 맥은 Xcode 없이 명령줄 도구만 있어 @State(매크로)를 못 쓰므로 화면 상태를 한 객체에 모은다
 @MainActor final class Store: ObservableObject {
-    enum Game: String { case lol = "롤", tft = "TFT", settings = "설정" }
-    @Published var game = Game.lol
+    enum Game: String { case home = "홈", lol = "롤", tft = "TFT", settings = "설정" }
+    @Published var game = Game.home
     @Published var tiers: [String: [[String: Any]]] = [:]
     @Published var picked: (name: String, lane: String)?
     @Published var detail: [String: Any]?
@@ -94,16 +96,20 @@ struct MainView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(spacing: 10) {
-                ForEach([Store.Game.lol, .tft], id: \.self) { railButton($0) }
+            // 왼쪽 아이콘 줄: 폭 66, 고른 칸은 파란 40×40 타일, 아래 버전
+            VStack(spacing: 16) {
+                Text("RS").font(.system(size: 17, weight: .black)).padding(.top, 34).padding(.bottom, 30)
+                ForEach([Store.Game.home, .lol, .tft, .settings], id: \.self) { railButton($0) }
                 Spacer()
-                railButton(.settings)
+                Text("V\(Updater.current ?? "dev")").font(.system(size: 10)).foregroundStyle(Theme.icon).padding(.bottom, 14)
             }
-            .padding(10)
-            .background(Color.black.opacity(0.35))
+            .frame(width: 66)
+            .frame(maxHeight: .infinity)
+            .background(Theme.card)
 
             Group {
                 if !dd.ready { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else if store.game == .home { HomeView(store: store) }
                 else if store.game == .lol { LoLView(store: store) }
                 else if store.game == .tft { TFTView(store: store) }
                 else { SettingsView() }
@@ -116,10 +122,55 @@ struct MainView: View {
     }
 
     func railButton(_ g: Store.Game) -> some View {
+        let icon = [Store.Game.home: "square.grid.2x2.fill", .lol: "shield.lefthalf.filled", .tft: "hexagon.fill", .settings: "gearshape.fill"][g]!
+        let on = store.game == g
+        return Button { store.game = g } label: {
+            Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(on ? .white : Theme.icon)
+                .frame(width: 40, height: 40)
+                .background(on ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(g.rawValue)
+    }
+}
+
+// 홈: 배너 + 게임 카드 (OP.GG 홈과 같은 짜임, 그림은 Riot 공식 로딩 화면)
+struct HomeView: View {
+    @ObservedObject var store: Store
+    @ObservedObject private var dd = DDragon.shared
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Riftsight로\n더 편한 게임 플레이를 경험하세요.").font(.system(size: 26, weight: .bold)).lineSpacing(4)
+                    Text("게임 중 오버레이, 챔피언 빌드, TFT 메타 덱을 한곳에서.\n게임에 들어가면 오버레이가 자동으로 떠요. Shift+Tab으로 창을 옮길 수 있어요.")
+                        .font(.system(size: 12)).foregroundStyle(Theme.sub).lineSpacing(3)
+                }
+                .padding(.horizontal, 26).frame(maxWidth: .infinity, minHeight: 220, alignment: .leading)
+                .background(OV.hex(0x202125), in: RoundedRectangle(cornerRadius: 12))
+                Text("Riftsight").font(.system(size: 20, weight: .bold))
+                HStack(spacing: 18) {
+                    gameCard("리그 오브 레전드", "Jayce", .lol)
+                    gameCard("전략적 팀 전투", "Lux", .tft)
+                }
+            }
+            .padding(36)
+        }
+    }
+    func gameCard(_ title: String, _ champ: String, _ g: Store.Game) -> some View {
         Button { store.game = g } label: {
-            Text(g.rawValue).font(.system(size: 13, weight: .bold))
-                .frame(width: 44, height: 44)
-                .background(store.game == g ? Theme.accent : Theme.card, in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 0) {
+                AsyncImage(url: URL(string: "https://ddragon.leagueoflegends.com/cdn/img/champion/loading/\(champ)_0.jpg")) { $0.resizable().scaledToFill() } placeholder: { Theme.bg }
+                    .frame(width: 164, height: 248).clipped()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 13, weight: .bold))
+                    Text("Riftsight 서비스").font(.system(size: 11)).foregroundStyle(Theme.icon)
+                }.padding(12).frame(width: 164, alignment: .leading)
+            }
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.border))
+            .contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 }
