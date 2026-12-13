@@ -1,17 +1,20 @@
 import SwiftUI
 
-// 게임 위 오버레이: 짙은 남색 반투명 창 + 청록 강조, 기능마다 창 하나(추천 빌드·골드 비교·게임 정보), 증강체는 카드 위 띠
+// 게임 위 오버레이: OP.GG 윈도우판(stratum)과 같은 값 — 짙은 회색 창, 1px 흰 8% 테두리, 작은 모서리, 12px 글자.
+// 기능마다 창 하나(추천 빌드·골드 비교·게임 정보)가 화면 왼쪽 위에 24px 여백으로 세로로 쌓이고, 증강체는 카드 위 띠
 enum OV {
-    static let bg = Color(red: 0.06, green: 0.08, blue: 0.12)
+    static func hex(_ v: UInt32) -> Color { Color(red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255) }
+    static let bg = hex(0x18181A)
     static let box = Color.white.opacity(0.04)
-    static let stroke = Color.white.opacity(0.09)
-    static let teal = Color(red: 0.24, green: 0.83, blue: 0.71)
-    static let blue = Color(red: 0.35, green: 0.58, blue: 1)
-    static let red = Color(red: 1, green: 0.38, blue: 0.45)
-    static let sub = Color.white.opacity(0.5)
+    static let stroke = Color.white.opacity(0.08)
+    static let teal = hex(0x00BBA3)
+    static let blue = hex(0x0093FF)
+    static let red = hex(0xE84057)
+    static let gold = hex(0xEB9C00)
+    static let sub = hex(0x9E9EB1)
 
     static func grade(_ t: String) -> Color {
-        ["OP": Color(red: 1, green: 0.3, blue: 0.45), "S": Color(red: 1, green: 0.55, blue: 0.25), "A": blue, "B": teal, "C": Color(white: 0.7), "D": Color(white: 0.45)][t] ?? Color(white: 0.45)
+        ["OP": red, "S": hex(0xFF8200), "A": blue, "B": teal, "C": Color(white: 0.7), "D": Color(white: 0.45)][t] ?? Color(white: 0.45)
     }
     static func pct(_ v: Double?) -> String { v.map { String(format: "%.1f%%", $0 * 100) } ?? "-" }
 }
@@ -64,12 +67,12 @@ struct PanelsView: View {
         case "settings":
             if settingsOpen { Panel(title: "오버레이 설정", scale: scale, opacity: opacity, kind: kind) { OverlaySettings(scale: scale) } }
         case "build":
-            if let c = model.card { Panel(title: "추천 빌드", scale: scale, opacity: opacity, kind: kind) { BuildPanel(info: c, scale: scale) } }
+            if let c = model.card { Panel(title: "추천 빌드", scale: scale, opacity: opacity, kind: kind, width: 256) { BuildPanel(info: c, scale: scale) } }
         case "gold":
-            if model.card != nil, let g = model.gold { Panel(title: "골드 비교", scale: scale, opacity: opacity, kind: kind) { GoldPanel(gold: g, scale: scale) } }
+            if model.card != nil, let g = model.gold { Panel(title: "골드 비교", scale: scale, opacity: opacity, kind: kind, width: 264) { GoldPanel(gold: g, scale: scale) } }
         case "info":
             if model.card != nil, !model.info.isEmpty {
-                Panel(title: "게임 정보", scale: scale, opacity: opacity, kind: kind) {
+                Panel(title: "게임 정보", scale: scale, opacity: opacity, kind: kind, width: 256) {
                     VStack(alignment: .leading, spacing: 6 * scale) {
                         ForEach(model.info, id: \.self) { Text($0).font(.system(size: 11 * scale, weight: .medium)) }
                     }
@@ -106,7 +109,7 @@ struct OverlaySettings: View {
             HStack { Text("배경 진하기").frame(width: 70 * s, alignment: .leading); Slider(value: $opacity, in: 0.2...1) }
             HStack { Text("크기").frame(width: 70 * s, alignment: .leading); Slider(value: $scaleSetting, in: 0.7...1.4) }
             Button("위치 처음으로") { (NSApp.delegate as? App)?.resetPanelPosition() }
-            Text("끈 오버레이는 메뉴바 ◈ 에서 다시 켤 수 있어요").font(.system(size: 10 * s)).foregroundStyle(OV.sub)
+            Text("Shift+Tab: 조작 모드 켜고 끄기 · 끈 오버레이는 메뉴바 ◈ 에서").font(.system(size: 10 * s)).foregroundStyle(OV.sub)
         }
         .font(.system(size: 11 * s, weight: .medium))
         .toggleStyle(.switch).controlSize(.small)
@@ -120,17 +123,14 @@ struct Panel<C: View>: View {
     var width: CGFloat = 300  // 덱 정보(배치도 3개)는 넓게
     @ViewBuilder let content: C
     @AppStorage("overlaySettingsOpen") var settingsOpen = false
+    @AppStorage("overlayInteract") var interact = false  // Shift+Tab 조작 모드: 이때만 클릭·끌기를 받음
     var s: CGFloat { CGFloat(scale) }
     var body: some View {
-        VStack(alignment: .leading, spacing: 10 * s) {
-            HStack(spacing: 8 * s) {
-                Text("◈").font(.system(size: 11 * s, weight: .heavy)).foregroundStyle(OV.teal)
-                    .padding(.horizontal, 6 * s).padding(.vertical, 2 * s)
-                    .background(OV.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(OV.teal.opacity(0.5)))
-                Text(title).font(.system(size: 14 * s, weight: .bold))
+        VStack(alignment: .leading, spacing: 8 * s) {
+            HStack(spacing: 6 * s) {
+                Text(title).font(.system(size: 13 * s, weight: .bold))
                 Spacer()
-                if !kind.isEmpty {
+                if !kind.isEmpty && interact {
                     Button { settingsOpen.toggle() } label: {
                         Text(settingsOpen ? "✕" : "≡").font(.system(size: 14 * s, weight: .bold)).foregroundStyle(OV.sub)
                             .frame(width: 22 * s, height: 22 * s).contentShape(Rectangle())
@@ -143,10 +143,10 @@ struct Panel<C: View>: View {
                 .onEnded { _ in (NSApp.delegate as? App)?.endPanelDrag(kind) })
             content
         }
-        .padding(14 * s)
+        .padding(12 * s)
         .frame(width: width * s, alignment: .leading)
-        .background(OV.bg.opacity(opacity), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(OV.stroke))
+        .background(OV.bg.opacity(opacity), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(interact ? OV.gold.opacity(0.8) : OV.stroke))
     }
 }
 
@@ -169,8 +169,8 @@ struct Box<C: View>: View {
         }
         .padding(10 * s)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(OV.box, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(OV.stroke))
+        .background(OV.box, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(OV.stroke))
     }
 }
 
@@ -183,8 +183,8 @@ struct Chip: View {
         (Text(label + " ").foregroundColor(accent ? OV.teal : OV.sub) + Text(value))
             .font(.system(size: 11 * s, weight: .bold))
             .padding(.horizontal, 8 * s).padding(.vertical, 4 * s)
-            .background(OV.box, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(accent ? OV.teal.opacity(0.6) : OV.stroke))
+            .background(OV.box, in: RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(accent ? OV.teal.opacity(0.6) : OV.stroke))
     }
 }
 

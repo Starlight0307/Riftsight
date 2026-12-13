@@ -76,19 +76,33 @@ enum Pref {
             p.contentViewController = host
             p.identifier = NSUserInterfaceItemIdentifier(kind)
             p.delegate = self
-            p.setFrameTopLeftPoint(topLeft(kind))
+            p.ignoresMouseEvents = true  // 평소엔 클릭이 게임으로 통과, Shift+Tab 조작 모드에서만 받음
             panels[kind] = p
         }
+        layoutPanels()
         applyShown()
+        UserDefaults.standard.set(false, forKey: "overlayInteract")
+        // 게임 중 Shift+Tab 으로 조작 모드 전환 (OP.GG 와 같은 키). 다른 앱 키 입력을 보려면 손쉬운 사용 권한 필요
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        let isToggle = { (e: NSEvent) in e.keyCode == 48 && e.modifierFlags.contains(.shift) && !e.isARepeat }
+        NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            if isToggle(e) { Task { @MainActor in self?.toggleInteract() } }
+        }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard isToggle(e) else { return e }
+            self?.toggleInteract()
+            return nil
+        }
 
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         status.button?.title = "◈"
         let menu = NSMenu()
         menu.addItem(withTitle: "Riftsight 열기", action: #selector(showMain), keyEquivalent: "")
         menu.addItem(withTitle: "오버레이 보이기/숨기기", action: #selector(toggle), keyEquivalent: "")
+        menu.addItem(withTitle: "오버레이 조작 모드 (Shift+Tab)", action: #selector(toggleInteract), keyEquivalent: "")
         menu.addItem(withTitle: "TFT 등급표 열기", action: #selector(openTiers), keyEquivalent: "")
         menu.addItem(withTitle: "종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.items.prefix(3).forEach { $0.target = self }
+        menu.items.prefix(4).forEach { $0.target = self }
         showMain()
         status.menu = menu
 
@@ -120,13 +134,30 @@ enum Pref {
         mainWindow?.makeKeyAndOrderFront(nil)
     }
 
-    // 정보 창 왼쪽 위 위치 (저장값, 없으면 화면 왼쪽 위부터 옆으로 나란히, 게임 상단 정보를 피한 높이)
+    @objc func toggleInteract() {
+        let on = !UserDefaults.standard.bool(forKey: "overlayInteract")
+        UserDefaults.standard.set(on, forKey: "overlayInteract")
+        for p in panels.values { p.ignoresMouseEvents = !on }
+        if !on { UserDefaults.standard.set(false, forKey: "overlaySettingsOpen") }
+    }
+
+    // OP.GG 처럼 화면 왼쪽 위 24px 여백부터 세로로 쌓는 순서
+    static let stack = ["build", "gold", "info", "tft", "lines", "settings"]
+
+    // 정보 창 왼쪽 위 위치 (저장값, 없으면 위 순서대로 앞 창들 아래에 12px 간격)
     func topLeft(_ kind: String) -> CGPoint {
         let d = UserDefaults.standard
         if d.object(forKey: "panel.\(kind).x") != nil { return CGPoint(x: d.double(forKey: "panel.\(kind).x"), y: d.double(forKey: "panel.\(kind).y")) }
         let f = NSScreen.screens.first?.frame ?? .zero
-        let column = ["build": 0, "tft": 0, "gold": 1, "lines": 1, "info": 2, "settings": 3][kind] ?? 0
-        return CGPoint(x: f.minX + 16 + CGFloat(column) * 320 * d.double(forKey: "scale"), y: f.maxY - 90)
+        var y = f.maxY - 24
+        for k in Self.stack.prefix(while: { $0 != kind }) where d.object(forKey: "panel.\(k).x") == nil {
+            if let h = panels[k]?.frame.height, h > 4 { y -= h + 12 }  // 내용 없는 창(높이 0)은 건너뜀
+        }
+        return CGPoint(x: f.minX + 24, y: y)
+    }
+
+    func layoutPanels() {
+        for k in Self.stack { panels[k]?.setFrameTopLeftPoint(topLeft(k)) }
     }
 
     func dragPanel(_ kind: String) {
@@ -148,15 +179,14 @@ enum Pref {
         for (kind, p) in panels {
             UserDefaults.standard.removeObject(forKey: "panel.\(kind).x")
             UserDefaults.standard.removeObject(forKey: "panel.\(kind).y")
-            p.setFrameTopLeftPoint(topLeft(kind))
         }
+        layoutPanels()
     }
 
     // 내용이 늘거나 줄면 아래 모서리 기준으로 바뀌므로 왼쪽 위를 다시 맞춘다
     func windowDidResize(_ n: Notification) {
-        if let p = n.object as? NSPanel, let kind = p.identifier?.rawValue, panels[kind] === p, dragOffset == nil {
-            p.setFrameTopLeftPoint(topLeft(kind))
-        }
+        // 한 창 높이가 바뀌면 그 아래 쌓인 창들도 따라 움직임
+        if let p = n.object as? NSPanel, let kind = p.identifier?.rawValue, panels[kind] === p, dragOffset == nil { layoutPanels() }
     }
 
     func windowWillClose(_ n: Notification) {
