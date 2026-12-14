@@ -105,29 +105,36 @@ enum AugmentOCR {
     static let gameApps: Set<String> = ["com.riotgames.LeagueofLegends.GameClient", "com.riotgames.league.teamfighttactics"]
     static var denied = false  // 마지막 화면 찍기가 권한 때문에 실패했는지 (오버레이에 알려 줌)
     static func read(excluding window: CGWindowID?) async -> [(String, CGRect)] {
-        // 바탕화면 창(아이콘 이름 글자)까지 목록에 받아야 아래에서 함께 뺄 수 있음
-        let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         denied = content == nil
         guard let content,
               let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else { return [] }
-        // 롤·TFT 게임 창 말고는 모두 빼고 찍는다. 화면 전체를 읽으면 다른 앱 글자
-        // (예: VS Code 상태 줄 "화면 읽기 프로그램이 최적화됨" → 증강체 '최적화')를 증강체·상점으로 잘못 읽고,
-        // 오버레이·정보 창 글자도 함께 빠진다. including 필터는 게임 창을 그림 왼쪽 위로 옮겨 찍어서(창 모드면 위치가 어긋남)
-        // 화면 자리를 그대로 두는 excluding 으로 뺀다
-        let isGame = { (w: SCWindow) in gameApps.contains(w.owningApplication?.bundleIdentifier ?? "") }
-        guard content.windows.contains(where: isGame) else { return [] }
+        // 롤·TFT 게임 창이 없으면 읽지 않음
+        let games = content.windows.filter { gameApps.contains($0.owningApplication?.bundleIdentifier ?? "") }
+        guard !games.isEmpty else { return [] }
+        // 화면 전체를 찍되(위치가 정확함) 오버레이·정보 창(덱 정보의 챔피언 이름 등)만 뺀다.
+        // 게임 창만 넣거나(including) 나머지를 모두 빼면 ScreenCaptureKit 이 창 모드 게임 창을 왼쪽 끝으로 옮겨 그려 위치가 어긋남
+        let mine = content.windows.filter { $0.windowID == window || $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier }
         let cfg = SCStreamConfiguration()
         cfg.width = display.width * 2
         cfg.height = display.height * 2
         guard let img = try? await SCScreenshotManager.captureImage(
-            contentFilter: SCContentFilter(display: display, excludingWindows: content.windows.filter { !isGame($0) }), configuration: cfg) else { return [] }
-
+            contentFilter: SCContentFilter(display: display, excludingWindows: mine), configuration: cfg) else { return [] }
+        // 게임 창 영역(Vision 좌표: 왼쪽 아래 원점, 0~1)
+        let areas = games.map { w in
+            CGRect(x: (w.frame.minX - display.frame.minX) / display.frame.width,
+                   y: 1 - (w.frame.maxY - display.frame.minY) / display.frame.height,
+                   width: w.frame.width / display.frame.width, height: w.frame.height / display.frame.height)
+        }
 
         let req = VNRecognizeTextRequest()
         req.recognitionLanguages = ["ko-KR", "en-US"]
         req.recognitionLevel = .accurate
         try? VNImageRequestHandler(cgImage: img).perform([req])
+        // 게임 창 안의 글자만 남김: 다른 앱 글자(예: VS Code 상태 줄 "화면 읽기 프로그램이 최적화됨" → 증강체 '최적화')를
+        // 증강체·상점·시너지로 잘못 읽지 않게
         return (req.results ?? []).compactMap { obs in obs.topCandidates(1).first.map { ($0.string, obs.boundingBox) } }
+            .filter { line in areas.contains { $0.contains(CGPoint(x: line.1.midX, y: line.1.midY)) } }
     }
 
     // 직접 적은 등급은 그대로 두고, 나머지는 OP.GG 웹 등급으로 채운다(메모에 OP.GG 표시 → 다음 갱신 때 새 값으로 바뀜)
