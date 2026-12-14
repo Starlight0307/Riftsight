@@ -129,14 +129,19 @@ struct Panel<C: View>: View {
     var s: CGFloat { CGFloat(scale) }
     var body: some View {
         VStack(alignment: .leading, spacing: 8 * s) {
-            // 제목 없는 창(TFT 덱)은 조작 모드에서만 끌기 줄을 보임
-            if !title.isEmpty || interact { header }
+            // 제목 없는 창(TFT 덱)은 조작 모드에서만 끌기 줄을 보이고, 평소엔 오른쪽 위에 안내만
+            if !title.isEmpty || interact { header } else { HStack { Spacer(); hint } }
             content
         }
         .padding(pad * s)
         .frame(width: width * s, alignment: .leading)
         .background(bg.opacity(opacity), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(interact ? OV.gold.opacity(0.8) : bg == .black ? .clear : OV.stroke))
+    }
+
+    // 평소엔 클릭이 게임으로 통과하므로, 누르려면 무엇을 해야 하는지 작게 알려 줌
+    var hint: some View {
+        Text("⇧Tab 눌러 조작").font(.system(size: 10 * s, weight: .semibold)).foregroundStyle(OV.sub)
     }
 
     var header: some View {
@@ -148,7 +153,7 @@ struct Panel<C: View>: View {
                         Text(settingsOpen ? "✕" : "≡").font(.system(size: 14 * s, weight: .bold)).foregroundStyle(OV.sub)
                             .frame(width: 22 * s, height: 22 * s).contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                }
+                } else if !interact { hint }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)

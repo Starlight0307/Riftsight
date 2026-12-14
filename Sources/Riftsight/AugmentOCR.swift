@@ -98,19 +98,23 @@ enum AugmentOCR {
     }
 
     // 화면을 찍어 글자 줄과 위치(Vision 정규화 좌표)를 돌려준다. 증강체·TFT 시너지가 함께 씀
+    static let gameApps: Set<String> = ["com.riotgames.LeagueofLegends.GameClient", "com.riotgames.league.teamfighttactics"]
     static var denied = false  // 마지막 화면 찍기가 권한 때문에 실패했는지 (오버레이에 알려 줌)
     static func read(excluding window: CGWindowID?) async -> [(String, CGRect)] {
         let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         denied = content == nil
         guard let content,
               let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else { return [] }
-        // 오버레이 창·정보 창(덱 정보의 챔피언 이름 등)까지 모두 빼야 상점·시너지로 잘못 읽지 않음
-        let mine = content.windows.filter { $0.windowID == window || $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier }
+        // 롤·TFT 게임 창만 찍는다 (나머지는 검게 비움). 화면 전체를 읽으면 다른 앱 글자
+        // (예: VS Code 상태 줄 "화면 읽기 프로그램이 최적화됨" → 증강체 '최적화')를 증강체·상점으로 잘못 읽고,
+        // 오버레이·정보 창 글자도 자연히 빠진다. 위치는 화면 기준 그대로라 카드 자리 계산은 바뀌지 않음
+        let games = content.windows.filter { gameApps.contains($0.owningApplication?.bundleIdentifier ?? "") }
+        guard !games.isEmpty else { return [] }
         let cfg = SCStreamConfiguration()
         cfg.width = display.width * 2
         cfg.height = display.height * 2
         guard let img = try? await SCScreenshotManager.captureImage(
-            contentFilter: SCContentFilter(display: display, excludingWindows: mine), configuration: cfg) else { return [] }
+            contentFilter: SCContentFilter(display: display, including: games), configuration: cfg) else { return [] }
 
 
         let req = VNRecognizeTextRequest()
