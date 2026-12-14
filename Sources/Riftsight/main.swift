@@ -328,8 +328,9 @@ enum Pref {
                     let boards = picks.isEmpty ? [("최종", TFTBoard.units(deck, stage: "final"), true)]
                         : picks.enumerated().map { i, l in ("\(picks.count == 3 ? ["초반", "중반", "후반"][i] : "") Lv.\(l)", TFTBoard.units(deck, stage: "\(l)", buildUp: bu), l == cur) }
                     model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck, boards)
-                    // 상점: 이 덱 챔피언(모든 단계) 테두리, 레벨 8까지는 시너지 배지 (OP.GG 처럼 9부터 숨김)
-                    let deckKeys = Set((deck["units"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String } + bu.values.flatMap { $0.units.map(\.key) })
+                    // 상점: 최종 덱 챔피언만 '덱' 테두리, 레벨 8까지는 시너지 배지 (OP.GG 처럼 9부터 숨김).
+                    // 레벨별 배치(buildUp)의 초반 대체 챔피언까지 넣으면 덱과 상관없어 보이는 챔피언도 '덱'으로 뜸
+                    let deckKeys = Set((deck["units"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String })
                     model.shop = shopNow.map { s in
                         TFTShop.Card(key: s.key, box: s.box, gap: s.gap, inDeck: deckKeys.contains(s.key),
                                      mark: (level ?? 0) >= 9 ? nil : TFTShop.mark(s.key, mine: mine, champTraits: dd.tftChampTraits, levels: dd.tftTraitLevels))
