@@ -105,20 +105,22 @@ enum AugmentOCR {
     static let gameApps: Set<String> = ["com.riotgames.LeagueofLegends.GameClient", "com.riotgames.league.teamfighttactics"]
     static var denied = false  // 마지막 화면 찍기가 권한 때문에 실패했는지 (오버레이에 알려 줌)
     static func read(excluding window: CGWindowID?) async -> [(String, CGRect)] {
-        let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        // 바탕화면 창(아이콘 이름 글자)까지 목록에 받아야 아래에서 함께 뺄 수 있음
+        let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         denied = content == nil
         guard let content,
               let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else { return [] }
-        // 롤·TFT 게임 창만 찍는다 (나머지는 검게 비움). 화면 전체를 읽으면 다른 앱 글자
+        // 롤·TFT 게임 창 말고는 모두 빼고 찍는다. 화면 전체를 읽으면 다른 앱 글자
         // (예: VS Code 상태 줄 "화면 읽기 프로그램이 최적화됨" → 증강체 '최적화')를 증강체·상점으로 잘못 읽고,
-        // 오버레이·정보 창 글자도 자연히 빠진다. 위치는 화면 기준 그대로라 카드 자리 계산은 바뀌지 않음
-        let games = content.windows.filter { gameApps.contains($0.owningApplication?.bundleIdentifier ?? "") }
-        guard !games.isEmpty else { return [] }
+        // 오버레이·정보 창 글자도 함께 빠진다. including 필터는 게임 창을 그림 왼쪽 위로 옮겨 찍어서(창 모드면 위치가 어긋남)
+        // 화면 자리를 그대로 두는 excluding 으로 뺀다
+        let isGame = { (w: SCWindow) in gameApps.contains(w.owningApplication?.bundleIdentifier ?? "") }
+        guard content.windows.contains(where: isGame) else { return [] }
         let cfg = SCStreamConfiguration()
         cfg.width = display.width * 2
         cfg.height = display.height * 2
         guard let img = try? await SCScreenshotManager.captureImage(
-            contentFilter: SCContentFilter(display: display, including: games), configuration: cfg) else { return [] }
+            contentFilter: SCContentFilter(display: display, excludingWindows: content.windows.filter { !isGame($0) }), configuration: cfg) else { return [] }
 
 
         let req = VNRecognizeTextRequest()

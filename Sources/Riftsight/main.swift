@@ -7,6 +7,16 @@ if CommandLine.arguments.contains("--selftest") {
     AugmentOCR.selfTest()
     League.selfTest()
     Updater.selfTest()
+    // 자동 덱: 잠깐 바뀐 가까운 덱은 무시, 계속 바뀌면 그때 바꿈
+    MainActor.assumeIsolated {
+    let m = Model()
+    assert(m.pickAutoDeck(best: "A") == "A")
+    assert(m.pickAutoDeck(best: "B") == "A" && m.pickAutoDeck(best: "A") == "A", "한두 번 흔들림은 무시")
+    for _ in 1..<Model.autoSwitchChecks { _ = m.pickAutoDeck(best: "B") }
+    assert(m.pickAutoDeck(best: "B") == "B", "계속 가까우면 바꿈")
+    assert(m.pickAutoDeck(best: nil) == "B", "시너지를 못 읽으면 그대로")
+    print("auto deck self-test OK")
+    }
     exit(0)
 }
 
@@ -36,6 +46,17 @@ if CommandLine.arguments.contains("--selftest") {
     @Published var deckPage = 0
     @Published var deckList: [[String: Any]] = []  // 덱 정보 창 이름을 누르면 펼치는 메타 덱 목록
     @Published var pinnedDeck: String?     // 눌러 고른 덱 id, nil 이면 자동(가까운 덱·1위 덱)
+    // 자동으로 고른 덱 id. 화면 글자 인식이 흔들려 가까운 덱이 잠깐 바뀌어도 그대로 두고,
+    // 다른 덱이 autoSwitchChecks 번(약 30초) 연속으로 가장 가까울 때만 바꾼다
+    var autoDeck: String?, autoCandidate: String?, autoCount = 0
+    static let autoSwitchChecks = 20
+    func pickAutoDeck(best: String?) -> String? {
+        guard let best else { return autoDeck }
+        if autoDeck == nil || best == autoDeck { autoDeck = best; autoCandidate = nil; autoCount = 0; return autoDeck }
+        if best == autoCandidate { autoCount += 1 } else { autoCandidate = best; autoCount = 1 }
+        if autoCount >= Self.autoSwitchChecks { autoDeck = best; autoCandidate = nil; autoCount = 0 }
+        return autoDeck
+    }
     @Published var shop: [TFTShop.Card] = []  // TFT 상점 카드 표시 (덱 챔피언·시너지)
     // boards: 초반·중반·후반 배치 (current = 지금 레벨에 가장 가까운 것)
     @Published var tftDeck: (name: String, stage: String, units: [TFTBoard.Unit], traits: [TFTBoard.Trait], deck: [String: Any], boards: [(label: String, units: [TFTBoard.Unit], current: Bool)])?  // TFT 덱 정보 창 배치도
@@ -281,16 +302,18 @@ enum Pref {
                 let seen = Set(mine.keys)
                 // 새 판: 화면 레벨이 줄면(다음 판 1~2레벨) 산 챔피언 기록을 비움
                 let lvNow = lines.lazy.filter { $0.0.hasSuffix("레벨") }.compactMap { l in Int(l.0.replacingOccurrences(of: " ", with: "").dropLast(2)) }.first { (1...10).contains($0) }
-                if let lvNow { if lvNow < lastLevel { model.owned = [:] }; lastLevel = lvNow }
+                if let lvNow { if lvNow < lastLevel { model.owned = [:]; model.autoDeck = nil }; lastLevel = lvNow }
                 let shopNow = TFTShop.shop(lines, aspect: NSScreen.main.map { $0.frame.width / $0.frame.height } ?? 1.6, champ: dd.tftChampKey)
                 trackPurchases(shopNow)
                 let advice = OPGG.closestDecks(seen: seen, decks: rawDecks ?? [], name: { names[$0] })
                 model.lines = advice.lines.isEmpty ? (decks ?? []) : advice.lines
                 if model.deckList.isEmpty { model.deckList = rawDecks ?? [] }
                 // 배치도: 가까운 덱(시너지를 못 읽었으면 1위 메타 덱)을 지금 레벨 단계로
+                let autoId = model.pickAutoDeck(best: advice.best?["id"] as? String)
                 if let deck = rawDecks?.first(where: { $0["id"] as? String == model.pinnedDeck && model.pinnedDeck != nil })
                     ?? (UserDefaults.standard.bool(forKey: "tftSortOwned") ? model.decksByOwned(rawDecks ?? []).first : nil)
-                    ?? advice.best ?? rawDecks?.first {
+                    ?? rawDecks?.first(where: { $0["id"] as? String == autoId && autoId != nil })
+                    ?? rawDecks?.first {
                     let bu = await OPGG.buildUp(deckId: deck["id"] as? String ?? "")
                     // 단독 TFT 앱은 레벨을 안 알려 주므로 화면 왼쪽 아래 "7레벨" 글자에서 읽는다
                     let seenLevel = lines.lazy.filter { $0.0.hasSuffix("레벨") }.compactMap { l in Int(l.0.replacingOccurrences(of: " ", with: "").dropLast(2)) }.first { (1...10).contains($0) }
@@ -352,6 +375,7 @@ enum Pref {
             }
         } else {
             model.pinnedDeck = nil
+            model.autoDeck = nil  // 다음 판은 새로 고름
             spellsSetFor = nil  // 다음 판 챔프 선택에서 다시 넣도록
             itemSetFor = nil
             model.tftDeck = nil

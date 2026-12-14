@@ -109,7 +109,7 @@ struct TFTDeckPanel: View {
                     HStack(spacing: 4 * s) {
                         blueButton("square.stack.3d.up", model.deckListOpen ? "닫기" : "다른 덱 보기") { model.deckListOpen.toggle() }
                         // 새로고침 = 눌러 고른 덱을 풀고 자동(지금 보드에 가까운 덱)으로
-                        blueButton("arrow.clockwise", nil) { model.pinnedDeck = nil; model.deckListOpen = false }
+                        blueButton("arrow.clockwise", nil) { model.pinnedDeck = nil; model.autoDeck = nil; model.deckListOpen = false }  // 새로고침: 지금 시너지로 바로 다시 고름
                     }
                 }
                 .padding(.bottom, 12 * s)
