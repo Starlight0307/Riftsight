@@ -52,12 +52,13 @@ enum AugmentOCR {
     }
 
     // 글자 하나를 잘못 읽은 경우(받침·비슷한 모양): 4~6글자는 1글자, 7글자 이상은 2글자까지 틀려도 인정.
-    // 가장 가까운 이름이 둘 이상이면 고르지 않는다 (엉뚱한 등급을 띄우느니 안 띄움)
+    // 가장 가까운 이름이 둘 이상이면 고르지 않는다 (엉뚱한 등급을 띄우느니 안 띄움).
+    // 길이는 한 글자 차이까지만: 시너지 "스타 제조기"가 증강체 "스타 제조기 왕관"처럼 뒤가 빠진 이름으로 잡히지 않게
     static func fuzzy(_ n: String, in k: Keyed) -> (String, Entry)? {
         guard n.count >= 4 else { return nil }
         let a = Array(n)
         var best: (Int, (String, Entry))? = nil, tie = false
-        for (key, v) in k where abs(key.count - a.count) <= 2 {
+        for (key, v) in k where abs(key.count - a.count) <= 1 {
             let d = distance(a, Array(key))
             guard d <= (key.count >= 7 ? 2 : key.count >= 4 ? 1 : 0) else { continue }
             if best == nil || d < best!.0 { best = (d, v); tie = false } else if d == best!.0 { tie = true }
@@ -75,6 +76,9 @@ enum AugmentOCR {
         }
         return prev[b.count]
     }
+
+    // TFT 증강체 선택 화면은 카드 세 장이 나란히 뜬다. 이름이 하나만 잡히면 다른 글자를 잘못 읽은 것으로 보고 안 띄움
+    static func tftChoices(_ hits: [AugmentHit]) -> [AugmentHit] { hits.count >= 2 ? hits : [] }
 
     static func scan(_ table: Keyed, excluding window: CGWindowID?) async -> [AugmentHit] {
         table.isEmpty ? [] : hits(table, await read(excluding: window))
@@ -150,6 +154,9 @@ enum AugmentOCR {
         assert(m("대줄 선지급") == "대출 선지급", "한 글자 오인식")
         assert(m("대줄 선지금") == nil, "4~6글자는 두 글자 틀리면 안 됨")
         assert(m("꽃피는 새벽의 겁 업그레이도") == "꽃피는 새벽의 검 업그레이드", "긴 이름은 두 글자까지")
+        let crown = keyed(["스타 제조기 왕관": Entry(tier: "C", note: ""), "최적화": Entry(tier: "S", note: "")])
+        assert(match("스타 제조기", in: crown) == nil, "시너지 이름(뒤 두 글자 빠짐)은 왕관 증강체가 아님")
+        assert(tftChoices(hits(crown, [("최적화", CGRect(x: 0.4, y: 0.5, width: 0.05, height: 0.03))])).isEmpty, "증강체 하나만 보이면 선택 화면이 아님")
         assert(distance(Array("abc"), Array("")) == 3 && distance(Array(""), Array("ab")) == 2 && distance(Array("kitten"), Array("sitting")) == 3)
         let two = hits(k, [("꽃피는", CGRect(x: 0.40, y: 0.50, width: 0.06, height: 0.03)),
                            ("새벽의 검 업그레이드", CGRect(x: 0.38, y: 0.465, width: 0.10, height: 0.03)),

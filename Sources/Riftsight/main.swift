@@ -312,7 +312,7 @@ enum Pref {
                                      mark: (level ?? 0) >= 9 ? nil : TFTShop.mark(s.key, mine: mine, champTraits: dd.tftChampTraits, levels: dd.tftTraitLevels))
                     }
                 }
-                model.augments = AugmentOCR.hits(AugmentOCR.tft(), lines)
+                model.augments = AugmentOCR.tftChoices(AugmentOCR.hits(AugmentOCR.tft(), lines))
                 if scanAugments && AugmentOCR.denied { model.lines.append(Self.deniedLine) }
             }
         } else if let g {
