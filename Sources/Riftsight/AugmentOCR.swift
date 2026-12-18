@@ -133,11 +133,15 @@ enum AugmentOCR {
         var lines = recognize(img).filter { !panel.contains(CGPoint(x: $0.1.midX, y: $0.1.midY)) }
         let W = Double(img.width), H = Double(img.height)
         if let part = img.cropping(to: CGRect(x: 0, y: H * (1 - panel.maxY), width: W * panel.width, height: H * panel.height)) {
-            lines += recognize(part).map { ($0.0, CGRect(x: panel.minX + $0.1.minX * panel.width, y: panel.minY + $0.1.minY * panel.height,
-                                                        width: $0.1.width * panel.width, height: $0.1.height * panel.height)) }
+            lines += recognize(part).map { ($0.0, fromPart($0.1, part: panel)) }
         }
         // 게임 창만 찍으니 다른 앱 글자(예: VS Code "최적화")는 애초에 안 들어옴
         return lines.map { ($0.0, toDisplay($0.1, crop: crop, display: D)) }
+    }
+
+    // 잘라 낸 부분 그림 안 Vision 좌표 → 전체 그림 Vision 좌표 (둘 다 왼쪽 아래 원점, 0~1)
+    static func fromPart(_ b: CGRect, part p: CGRect) -> CGRect {
+        CGRect(x: p.minX + b.minX * p.width, y: p.minY + b.minY * p.height, width: b.width * p.width, height: b.height * p.height)
     }
 
     // 그림 한 장 글자 인식: (글자, Vision 좌표 상자)
@@ -175,6 +179,11 @@ enum AugmentOCR {
         // 화면 1000×500 중 (100,50)에서 400×200 을 잘라 찍었을 때: 잘린 그림의 왼쪽 아래 끝 = 화면 x 0.1, y(아래 원점) 1-(50+200)/500
         let r = toDisplay(CGRect(x: 0, y: 0, width: 1, height: 1), crop: CGRect(x: 100, y: 50, width: 400, height: 200), display: CGSize(width: 1000, height: 500))
         assert(abs(r.minX - 0.1) < 1e-9 && abs(r.minY - 0.5) < 1e-9 && abs(r.width - 0.4) < 1e-9 && abs(r.height - 0.4) < 1e-9, "toDisplay \(r)")
+        // 시너지 목록 부분 그림의 왼쪽 아래·오른쪽 위 끝은 그 영역의 모서리로 돌아와야 함
+        let part = CGRect(x: 0, y: 0.15, width: 0.25, height: 0.73)
+        assert(fromPart(CGRect(x: 0, y: 0, width: 1, height: 1), part: part) == part, "fromPart 전체")
+        let half = fromPart(CGRect(x: 0.5, y: 0.5, width: 0.1, height: 0.1), part: part)
+        assert(abs(half.minX - 0.125) < 1e-9 && abs(half.minY - 0.515) < 1e-9 && abs(half.height - 0.073) < 1e-9, "fromPart 가운데 \(half)")
         let k = keyed(["대출 선지급": Entry(tier: "A", note: ""), "초월": Entry(tier: "S", note: ""), "꽃피는 새벽의 검 업그레이드": Entry(tier: "B", note: ""), "업그레이드: 즈롯 차원문": Entry(tier: "C", note: "")])
         func m(_ l: String) -> String? { match(l, in: k)?.0 }
         assert(m("대출 선지급") == "대출 선지급")

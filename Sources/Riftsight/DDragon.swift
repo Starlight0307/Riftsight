@@ -87,22 +87,17 @@ import Foundation
     private(set) var tftChampTraits: [String: [String]] = [:] // 지금 시즌 챔피언 키 → 시너지 키 (OP.GG, 상점 이름 맞추기에도 씀)
     func tftChampKey(_ name: String) -> String? {
         if champByName.isEmpty { champByName = Dictionary(tftChampTraits.keys.compactMap { k in tftNames[k].map { (AugmentOCR.norm($0), k) } }, uniquingKeysWith: { a, _ in a }) }
-        let n = AugmentOCR.norm(name)
-        if let k = champByName[n] { return k }
-        // 한 글자 잘못 읽음 보정: 3글자 이상, 길이 같은 이름 중 1글자만 다르고 그런 이름이 하나뿐일 때 (예: "갈리요" → 갈리오)
+        return Self.nearest(AugmentOCR.norm(name), in: champByName)  // 예: "갈리요" → 갈리오
+    }
+    // 이름표에서 찾기. 없으면 한 글자 잘못 읽음 보정: 3글자 이상, 길이 같고 1글자만 다른 이름이 하나뿐일 때
+    static func nearest(_ n: String, in table: [String: String]) -> String? {
+        if let k = table[n] { return k }
         guard n.count >= 3 else { return nil }
-        let near = champByName.filter { $0.key.count == n.count && AugmentOCR.distance(Array($0.key), Array(n)) == 1 }
+        let near = table.filter { $0.key.count == n.count && AugmentOCR.distance(Array($0.key), Array(n)) == 1 }
         return near.count == 1 ? near.first?.value : nil
     }
     private var champByName: [String: String] = [:]
-    func traitKey(_ s: String) -> String? {
-        let n = TFTShop.loose(s)
-        if let k = tftTraits[n] { return k }
-        // 한 글자 잘못 읽음 보정 (예: "펜타길" → 펜타킬): 3글자 이상, 1글자만 다른 이름이 하나뿐일 때
-        guard n.count >= 3 else { return nil }
-        let near = tftTraits.filter { $0.key.count == n.count && AugmentOCR.distance(Array($0.key), Array(n)) == 1 }
-        return near.count == 1 ? near.first?.value : nil
-    }
+    func traitKey(_ s: String) -> String? { Self.nearest(TFTShop.loose(s), in: tftTraits) }  // 예: "펜타길" → 펜타킬
     private(set) var tftChamps: [String: [String: Any]] = [:]  // TFT 유닛 키 → CDragon 챔피언 원본(스킬·스탯·시너지, 마우스 올림 카드용)
 
     // 원본이 24MB 라 하루 한 번만 받아 Application Support 에 캐시
@@ -115,7 +110,7 @@ import Foundation
         if data == nil || age > 86400 {
             var req = URLRequest(url: URL(string: "https://raw.communitydragon.org/latest/cdragon/tft/ko_kr.json")!)
             req.setValue("Riftsight", forHTTPHeaderField: "User-Agent")  // 기본 User-Agent 는 403
-            if let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200 {
+            if let (d, r) = try? await OPGG.net.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200 {
                 data = d
                 try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? d.write(to: cache)
@@ -166,7 +161,7 @@ import Foundation
     }
 
     private func get(_ url: String) async -> Any? {
-        guard let u = URL(string: url), let (d, _) = try? await URLSession.shared.data(from: u) else { return nil }
+        guard let u = URL(string: url), let (d, _) = try? await OPGG.net.data(from: u) else { return nil }
         return try? JSONSerialization.jsonObject(with: d)
     }
 }

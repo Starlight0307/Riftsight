@@ -3,6 +3,13 @@ import Foundation
 // OP.GG 공식 MCP 서버(https://github.com/opgginc/opgg-mcp, MIT)에서 빌드·메타 덱을 받는다
 enum OPGG {
     static let endpoint = URL(string: "https://mcp-api.op.gg/mcp")!
+    // 갱신이 요청을 차례로 기다리므로 서버가 느려도 오버레이가 기본값(60초)만큼 멈추지 않게 10초에서 끊음
+    // (받는 중 10초 동안 아무것도 안 올 때 끊김 — 24MB CDragon 파일도 계속 받히는 동안은 괜찮음)
+    static let net: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 10
+        return URLSession(configuration: c)
+    }()
 
     static func call(_ tool: String, _ args: [String: Any]) async -> String? {
         var req = URLRequest(url: endpoint)
@@ -12,7 +19,7 @@ enum OPGG {
         req.httpBody = try? JSONSerialization.data(withJSONObject: [
             "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": tool, "arguments": args],
         ])
-        guard let (d, _) = try? await URLSession.shared.data(for: req),
+        guard let (d, _) = try? await net.data(for: req),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let content = (j["result"] as? [String: Any])?["content"] as? [[String: Any]] else { return nil }
         return content.first?["text"] as? String
@@ -106,7 +113,7 @@ enum OPGG {
     static func mayhemAugments(key: String) async -> [String: AugmentOCR.Entry] {
         var req = URLRequest(url: URL(string: "https://op.gg/ko/lol/modes/aram-mayhem/\(key.lowercased())/augments")!)
         req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
-        guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
+        guard let (d, r) = try? await net.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
               let html = String(data: d, encoding: .utf8) else { return [:] }
         let grades = parseMayhem(html)
         guard !grades.isEmpty else { return [:] }
@@ -160,7 +167,7 @@ enum OPGG {
         if let r = rarityCache { return r }
         var req = URLRequest(url: URL(string: "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/ko_kr/v1/cherry-augments.json")!)
         req.setValue("Riftsight", forHTTPHeaderField: "User-Agent")  // 기본 User-Agent 는 403
-        guard let (d, _) = try? await URLSession.shared.data(for: req),
+        guard let (d, _) = try? await net.data(for: req),
               let list = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else { return [:] }
         let ko = ["kSilver": "실버", "kGold": "골드", "kPrismatic": "프리즘"]
         // 아이콘 경로 /lol-game-data/assets/ASSETS/... → Community Dragon 의 소문자 주소
@@ -186,7 +193,7 @@ enum OPGG {
         let ko = ["silver": "실버", "gold": "골드", "prism": "프리즘"]
         var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/augments")!)
         req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
-        let html = (try? await URLSession.shared.data(for: req)).flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
+        let html = (try? await net.data(for: req)).flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
         let grades = parseAugmentGrades(html)
         var seen = Set<String>()  // 같은 이름이 여러 번 나옴
         var out: [(name: String, rarity: String, grade: String)] = rows.compactMap { r in
@@ -203,15 +210,13 @@ enum OPGG {
         return out
     }
 
-    // 페이지 스크립트 안 {"key":"DA_..","opTier":"A"} → [apiName: 등급]
-    // 새 시즌은 Community Dragon 보다 OP.GG 에 먼저 올라오므로, 덱 페이지 안 유닛·시너지·아이템 이름·그림을 대신 쓴다 (비공식)
-    // 결과: 키 → (종류 tft-champion·tft-trait·tft-item, 한글 이름, 그림 주소, 코스트)
+    // OP.GG 덱 목록 페이지 원문 (덱 자료·시너지 표·이름표를 모두 여기서 읽음)
     static func compsPage() async -> String {
         // OP.GG 앱 홈과 같은 조건: 한국·전체 티어·최근 72시간 (앱은 tft-api v4/decks?region=kr&window=72).
         // 웹 기본값(전 지역·플래티넘+)은 OP 등급이 거의 안 나와 앱과 달랐음
         var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps?region=kr&tier=all")!)
         req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
-        return (try? await URLSession.shared.data(for: req)).flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
+        return (try? await net.data(for: req)).flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
     }
 
     // 시너지 표: 키 → 단계 개수(3·5·7…)와 속한 챔피언 (상점 시너지 추천용). 같은 페이지 안 levels·champions 가 있는 traits 배열
@@ -234,6 +239,8 @@ enum OPGG {
         return [:]
     }
 
+    // 새 시즌은 Community Dragon 보다 OP.GG 에 먼저 올라오므로, 덱 페이지 안 유닛·시너지·아이템 이름·그림을 대신 쓴다 (비공식)
+    // 결과: 키 → (종류 tft-champion·tft-trait·tft-item, 한글 이름, 그림 주소, 코스트)
     static func parseTFTMeta(_ html: String) -> [String: (kind: String, name: String, image: URL, cost: Int?)] {
         let text = html.replacingOccurrences(of: "\\\"", with: "\"")
         let re = try! NSRegularExpression(pattern: #""key":"([A-Za-z0-9_]+)","name":"([^"]+)","imageUrl":"(https://c-tft-api\.op\.gg/img/set/\d+/(tft-champion|tft-trait|tft-item)/[^"]+)"(?:,"splashImageUrl":"[^"]*")?(?:,"cost":(\d+))?"#)
@@ -246,6 +253,7 @@ enum OPGG {
         return out
     }
 
+    // 페이지 스크립트 안 {"key":"DA_..","opTier":"A"} → [apiName: 등급]
     static func parseAugmentGrades(_ html: String) -> [String: String] {
         let text = html.replacingOccurrences(of: "\\\"", with: "\"")
         let re = try! NSRegularExpression(pattern: #""key":"([^"]+)","opTier":"([A-Z]+)""#)
@@ -265,8 +273,6 @@ enum OPGG {
         return pos[position] as? [[String: Any]] ?? []
     }
 
-    // 덱 목록: OP.GG 사이트·앱과 같은 숫자가 나오도록 사이트 조합 페이지 자료를 먼저 쓴다 (비공식).
-    // 공식 MCP 는 통계가 사이트와 다르고(예: 평균 3.25등 ↔ 3.82등) 덱 id 도 달라 레벨별 배치를 못 찾음 → 페이지 실패 시에만
     // 챔피언별 많이 쓰는 3개 아이템 조합 (공식 MCP), 쓰인 횟수 순
     struct ItemBuild { let items: [String]; let count: Int; let avg: Double; let top4: Double }
     static func itemBuilds(_ champ: String) async -> [ItemBuild] {
@@ -281,9 +287,9 @@ enum OPGG {
         }.sorted { $0.count > $1.count }
     }
 
+    // 덱 목록: OP.GG 사이트·앱과 같은 숫자가 나오도록 사이트 조합 페이지 자료를 먼저 쓴다 (비공식).
+    // 공식 MCP 는 통계가 사이트와 다르고(예: 평균 3.25등 ↔ 3.82등) 덱 id 도 달라 레벨별 배치를 못 찾음 → 페이지 실패 시에만
     static func rawMetaDecks() async -> [[String: Any]] {
-        // OP.GG 앱 홈과 같은 조건: 한국·전체 티어·최근 72시간 (앱은 tft-api v4/decks?region=kr&window=72).
-        // 웹 기본값(전 지역·플래티넘+)은 OP 등급이 거의 안 나와 앱과 달랐음
         let web = parseWebComps(await compsPage())
         if !web.isEmpty { return web }
         guard let text = await call("tft_list_meta_decks", [:]),
@@ -314,7 +320,7 @@ enum OPGG {
         if let hit = buildUpCache[deckId] { return hit }
         var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps/\(deckId)")!)
         req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
-        guard let (d, r) = try? await URLSession.shared.data(for: req), let html = String(data: d, encoding: .utf8) else { return [:] }
+        guard let (d, r) = try? await net.data(for: req), let html = String(data: d, encoding: .utf8) else { return [:] }
         let b = parseBuildUp(html)
         // 페이지는 받았는데 배치 자료가 없으면 빈 값도 저장 (안 그러면 1.5초마다 페이지를 통째로 다시 받음)
         if !b.isEmpty || (r as? HTTPURLResponse)?.statusCode == 200 { buildUpCache[deckId] = b }
