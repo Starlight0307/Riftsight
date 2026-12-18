@@ -30,6 +30,10 @@ enum TFTShop {
                 .max { $0.1.maxY < $1.1.maxY }?.0 ?? ""
             let left = lines.first { $0.1.maxX <= box.minX + box.height * 0.2 && box.minX - $0.1.maxX < box.height * 3 && abs($0.1.midY - box.midY) < box.height }
                 .flatMap { num(Substring($0.0.trimmingCharacters(in: .whitespaces))) }
+            // 왼쪽 목록의 시너지만: 앞에 개수가 붙었거나, 이름 아래 줄이 단계 줄("3 > 5 > 7"·"1 / 2", "112"로 읽히기도)이어야 함.
+            // 상점 카드에 적힌 시너지 이름(아래 줄이 챔피언 이름·다른 시너지)은 제외
+            let stepLine = !below.isEmpty && below.allSatisfy { $0.isNumber || " >/|Il~≥".contains($0) }
+            guard lead != nil || stepLine else { continue }
             let firstDigit = below.first(where: \.isNumber).flatMap { Int(String($0)) }
             if let n = lead ?? left { out[k] = n }
             else if below.contains(">") { out[k] = firstDigit }  // 켜졌는데 큰 숫자를 못 읽음 → 최소 첫 단계
@@ -86,6 +90,9 @@ enum TFTShop {
         assert(mine == ["IS": 5, "PR": 1, "BG": 1], "myTraits \(mine)")
         let m2 = myTraits([("2", r(0.18, 0.60, 0.006)), ("경호대", r(0.19, 0.600)), ("2>4>6", r(0.19, 0.586)), ("I Ionic Spark", r(0.19, 0.5))], key: k)
         assert(m2 == ["BG": 2, "IS": 1], "myTraits 왼쪽 숫자·I \(m2)")
+        // 상점 카드 안 시너지 이름(아래 줄이 챔피언 이름)은 내 시너지가 아님
+        let m3 = myTraits([("신동", r(0.5, 0.12)), ("말자하", r(0.5, 0.105))], key: k)
+        assert(m3.isEmpty, "상점 카드 시너지 제외 \(m3)")
         let names = ["잭스": "J", "릴리아": "L", "갈리오": "G"]
         let s = shop([("잭스", r(0.369, 0.175)), ("릴리아", r(0.533, 0.175)), ("갈리오", r(0.615, 0.175)), ("갈리오", r(0.05, 0.9))], champ: { names[$0] })
         assert(s.map(\.key) == ["J", "L", "G"] && abs(s[0].gap - 0.082) < 0.001, "shop \(s)")

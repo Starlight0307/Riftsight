@@ -95,7 +95,14 @@ import Foundation
         return near.count == 1 ? near.first?.value : nil
     }
     private var champByName: [String: String] = [:]
-    func traitKey(_ s: String) -> String? { tftTraits[TFTShop.loose(s)] }
+    func traitKey(_ s: String) -> String? {
+        let n = TFTShop.loose(s)
+        if let k = tftTraits[n] { return k }
+        // 한 글자 잘못 읽음 보정 (예: "펜타길" → 펜타킬): 3글자 이상, 1글자만 다른 이름이 하나뿐일 때
+        guard n.count >= 3 else { return nil }
+        let near = tftTraits.filter { $0.key.count == n.count && AugmentOCR.distance(Array($0.key), Array(n)) == 1 }
+        return near.count == 1 ? near.first?.value : nil
+    }
     private(set) var tftChamps: [String: [String: Any]] = [:]  // TFT 유닛 키 → CDragon 챔피언 원본(스킬·스탯·시너지, 마우스 올림 카드용)
 
     // 원본이 24MB 라 하루 한 번만 받아 Application Support 에 캐시
