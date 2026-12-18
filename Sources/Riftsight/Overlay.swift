@@ -397,7 +397,10 @@ struct AugmentBand: View {
 // TFT 덱 배치도: 4줄 × 7칸 육각 보드.
 // 단계 = 레벨 4~10(OP.GG 웹 빌드업, 있으면) 또는 레벨 5(early)·7(middle), 그리고 최종(units, 아이템 포함)
 struct TFTBoard: View {
-    struct Unit { let key: String, x: Int, y: Int, items: [String], stars: Int; var icon: URL? = nil, cost: Int? = nil }
+    struct Unit { let key: String, x: Int, y: Int, items: [String], stars: Int; var icon: URL? = nil, cost: Int? = nil, role: String? = nil, priority: Int? = nil }
+    // OP.GG 아이템 우선순위: 아이템 먼저 줄 순서(priority 1부터, 없는 유닛은 뒤)
+    static func byPriority(_ us: [Unit]) -> [Unit] { us.enumerated().sorted { ($0.1.priority ?? 99, $0.0) < ($1.1.priority ?? 99, $1.0) }.map(\.1) }
+    static func roleLabel(_ r: String?) -> String? { ["carry": "캐리", "tank": "탱커"][r ?? ""] }
     // 시너지: 공식 자료는 numUnits, 웹 빌드업은 count·imageUrl. style 0 비활성·1 브론즈·2 실버·3 골드·4 이상 프리즘
     struct Trait { let key: String, count: Int, style: Int; var icon: URL? = nil }
     // 레벨마다 가장 많이 쓰인 배치(units·traits) + OP.GG 처럼 후보 여러 개(판 수·라운드 승률)
@@ -429,7 +432,8 @@ struct TFTBoard: View {
         guard let k = (u["key"] ?? u["characterId"]) as? String else { return nil }
         let c = u["cell"] as? [String: Any], x = c?["x"] as? Int ?? 0, y = c?["y"] as? Int ?? 0  // 0 = 자리 정보 없음
         return Unit(key: k, x: x, y: y, items: (u["items"] as? [Any] ?? []).compactMap { $0 as? String },
-                    stars: (u["tier"] ?? u["star"]) as? Int ?? 0, icon: (u["imageUrl"] as? String).flatMap(URL.init), cost: u["cost"] as? Int)
+                    stars: (u["tier"] ?? u["star"]) as? Int ?? 0, icon: (u["imageUrl"] as? String).flatMap(URL.init), cost: u["cost"] as? Int,
+                    role: u["role"] as? String, priority: u["priority"] as? Int)
     }
 
     static func units(_ deck: [String: Any], stage: String, buildUp: BuildUp? = nil) -> [Unit] {
@@ -440,7 +444,7 @@ struct TFTBoard: View {
         var free = [4, 3, 2, 1].flatMap { y in (1...7).map { (x: $0, y: y) } }.filter { p in !out.contains { $0.x == p.x && $0.y == p.y } }
         for i in out.indices where out[i].x == 0 && !free.isEmpty {
             let p = free.removeFirst(), u = out[i]
-            out[i] = Unit(key: u.key, x: p.x, y: p.y, items: u.items, stars: u.stars, icon: u.icon, cost: u.cost)
+            out[i] = Unit(key: u.key, x: p.x, y: p.y, items: u.items, stars: u.stars, icon: u.icon, cost: u.cost, role: u.role, priority: u.priority)
         }
         return out
     }

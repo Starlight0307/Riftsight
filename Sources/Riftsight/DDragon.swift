@@ -83,6 +83,7 @@ import Foundation
         tftBuilds[key] = []  // 실패해도 다시 묻지 않음 (shortcut: 앱을 다시 켜야 새로 받음)
         tftBuilds[key] = await OPGG.itemBuilds(key)
     }
+    private(set) var tftUnlock: [String: [String]] = [:]       // 해금 챔피언 키 → 해금 조건 (OP.GG)
     private(set) var tftTraitLevels: [String: [Int]] = [:]    // 시너지 키 → 단계 개수 (OP.GG)
     private(set) var tftChampTraits: [String: [String]] = [:] // 지금 시즌 챔피언 키 → 시너지 키 (OP.GG, 상점 이름 맞추기에도 씀)
     func tftChampKey(_ name: String) -> String? {
@@ -147,6 +148,7 @@ import Foundation
     private func loadOPGGTables(into out: inout [String: URL]) async {
         let page = await OPGG.compsPage()
         champByName = [:]
+        tftUnlock = OPGG.parseUnlocks(page)
         for (k, t) in OPGG.parseTraitTable(page) {
             tftTraitLevels[k] = t.levels
             for c in t.champions { tftChampTraits[c, default: []].append(k) }

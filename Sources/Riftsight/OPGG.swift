@@ -316,12 +316,37 @@ enum OPGG {
     // 덱 레벨별(4~10) 배치: 공식 창구에 없어 OP.GG 웹 덱 상세 페이지 안의 "buildUp" 자료를 읽는다 (비공식).
     // 레벨마다 가장 많이 쓰인 배치. 페이지 구조가 바뀌면 빈 값 → 공식 레벨 5·7·최종으로 돌아감
     static var buildUpCache: [String: TFTBoard.BuildUp] = [:]
+    // 덱 상세 페이지의 비슷한 조합 (OP.GG 덱 상세와 같음): 덱 id → (id, 이름, 등급, 평균 등수)
+    static var similar: [String: [(id: String, name: String, tier: String, avg: Double)]] = [:]
+    static func parseSimilar(_ html: String) -> [(id: String, name: String, tier: String, avg: Double)] {
+        (embedded(unescape(html), after: "\"similarComps\":") as? [[String: Any]] ?? []).compactMap { c in
+            guard let id = c["id"] as? String, let n = c["name"] as? String, let st = c["stats"] as? [String: Any] else { return nil }
+            return (id, n, st["tier"] as? String ?? "-", st["avgPlacement"] as? Double ?? 0)
+        }
+    }
+
+    // 해금 챔피언 조건 (덱 목록 페이지 tables): 키 → 조건 줄들 (예: ["요구 사항: 7레벨", "서로 다른 비치 팝 … 5명"])
+    static func parseUnlocks(_ html: String) -> [String: [String]] {
+        // 챔피언 항목 사이에 스킬 등 {..} 가 끼어 있어, "unlock":[ 마다 바로 앞의 {"key":" 를 거꾸로 찾음
+        let text = unescape(html)
+        var out: [String: [String]] = [:], from = text.startIndex
+        while let r = text.range(of: "\"unlock\":[", range: from..<text.endIndex) {
+            from = r.upperBound
+            guard let kr = text.range(of: "{\"key\":\"", options: .backwards, range: text.startIndex..<r.lowerBound),
+                  let ke = text[kr.upperBound...].firstIndex(of: "\""),
+                  let arr = embedded(String(text[r.lowerBound...]), after: "\"unlock\":") as? [String], !arr.isEmpty else { continue }
+            let k = String(text[kr.upperBound..<ke])
+            if out[k] == nil { out[k] = arr }
+        }
+        return out
+    }
     static func buildUp(deckId: String) async -> TFTBoard.BuildUp {
         if let hit = buildUpCache[deckId] { return hit }
         var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps/\(deckId)")!)
         req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
         guard let (d, r) = try? await net.data(for: req), let html = String(data: d, encoding: .utf8) else { return [:] }
         let b = parseBuildUp(html)
+        similar[deckId] = parseSimilar(html)
         // 페이지는 받았는데 배치 자료가 없으면 빈 값도 저장 (안 그러면 1.5초마다 페이지를 통째로 다시 받음)
         if !b.isEmpty || (r as? HTTPURLResponse)?.statusCode == 200 { buildUpCache[deckId] = b }
         return b
@@ -356,7 +381,7 @@ enum OPGG {
         return ({ u in
             guard let k = at(champs, u["champion"]) else { return nil }
             return ["key": k, "items": (u["items"] as? [Any] ?? []).compactMap { at(items, $0) }, "tier": u["star"] ?? 0,
-                    "cell": u["cell"] ?? NSNull(), "isCore": u["isCore"] ?? false]
+                    "cell": u["cell"] ?? NSNull(), "isCore": u["isCore"] ?? false, "role": u["role"] ?? NSNull(), "priority": u["priority"] ?? NSNull()]
         }, { t in at(traits, t["trait"]).map { ["key": $0, "style": t["style"] ?? 0, "numUnits": t["count"] ?? 0] } })
     }
 
@@ -521,6 +546,10 @@ enum OPGG {
         assert(core == ["악의", "그림자\"불꽃"], "core items")
         assert(((d?["summary"] as? [String: Any])?["average_stats"] as? [String: Any])?["win_rate"] as? Double == 0.51, "win rate")
         assert((d?["runes"] as? [String: Any])?["primary_page_name"] as? String == "지배", "runes")
+        let ul = parseUnlocks(#"{\"key\":\"DA_Zac19\",\"name\":\"자크\",\"ability\":{\"a\":1},\"unlock\":[\"요구 사항: 7레벨\",\"비치 팝 5명\"],\"traits\":[]} {\"key\":\"DA_X\",\"name\":\"x\",\"cost\":1}"#)
+        assert(ul == ["DA_Zac19": ["요구 사항: 7레벨", "비치 팝 5명"]], "parseUnlocks \(ul)")
+        let sm = parseSimilar(#"{\"similarComps\":[{\"id\":\"a\",\"name\":\"경호대 케넨\",\"stats\":{\"tier\":\"S\",\"avgPlacement\":4.17}}],\"x\":1}"#)
+        assert(sm.count == 1 && sm[0].name == "경호대 케넨" && sm[0].tier == "S" && sm[0].avg == 4.17, "parseSimilar")
         print("OPGG.parse self-test OK")
     }
 }

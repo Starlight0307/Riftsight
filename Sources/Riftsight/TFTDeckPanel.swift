@@ -140,6 +140,7 @@ struct TFTDeckPanel: View {
                                 .rotationEffect(.degrees(model.deckExpanded ? 180 : 0)).frame(width: 24 * s, height: 36 * s).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
+                    UnlockList(keys: deckUnits.map(\.key), scale: scale).padding(.top, 8 * s)
                     levelBoards(t.boards)
                     if model.deckExpanded { expanded(deckUnits) }
                 }
@@ -147,17 +148,21 @@ struct TFTDeckPanel: View {
         }
     }
 
-    // 펼침: 위 1px 선 아래 핵심 유닛 아이템 표(OP.GG)
+    // 펼침: 위 1px 선 아래 핵심 유닛 아이템 표(OP.GG 아이템 우선순위 순)
     func expanded(_ units: [TFTBoard.Unit]) -> some View {
         VStack(alignment: .leading, spacing: 12 * s) {
                 LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 12 * s) {
-                    ForEach(Array(units.prefix(6).enumerated()), id: \.offset) { _, u in
+                    ForEach(Array(TFTBoard.byPriority(units).prefix(6).enumerated()), id: \.offset) { _, u in
                         let items = u.items.isEmpty ? dd.tftBuilds[u.key]?.first?.items ?? [] : u.items
                         HStack(alignment: .center, spacing: 12 * s) {
                             Icon(url: u.icon ?? dd.tftUnit(u.key), size: 36 * s).clipShape(Rectangle())
                                 .overlay(Rectangle().stroke(TFTBoard.costColor(u.cost ?? dd.tftCost[u.key]), lineWidth: 2 * s)).tftInfo(u.key)
                             VStack(alignment: .leading, spacing: 4 * s) {
-                                Text(dd.tftNames[u.key] ?? "?").font(.system(size: 12 * s))
+                                HStack(spacing: 4 * s) {
+                                    Text(dd.tftNames[u.key] ?? "?").font(.system(size: 12 * s))
+                                    if let p = u.priority { Text("\(p)순위").font(.system(size: 10 * s, weight: .bold)).foregroundStyle(OV.teal) }
+                                    if let r = TFTBoard.roleLabel(u.role) { Text(r).font(.system(size: 10 * s, weight: .bold)).foregroundStyle(r == "캐리" ? .orange : Self.sub) }
+                                }
                                 HStack(spacing: 4 * s) {
                                     ForEach(Array(items.enumerated()), id: \.offset) { _, i in
                                         Icon(url: dd.tftItems[i]?.icon, size: 24 * s).clipShape(RoundedRectangle(cornerRadius: 4 * s)).help(dd.tftItems[i]?.name ?? i)
@@ -275,6 +280,28 @@ struct VariantPicker: View {
                     .background(i == vi ? OV.hex(0x006AFD).opacity(0.35) : OV.hex(0x1C1C1F), in: RoundedRectangle(cornerRadius: 4 * s))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// 덱에 든 해금 챔피언의 해금 조건 (OP.GG 덱 상세처럼). 해금 챔피언이 없으면 아무것도 안 보임
+struct UnlockList: View {
+    let keys: [String]
+    var scale: Double = 1
+    @ObservedObject private var dd = DDragon.shared
+    var body: some View {
+        let s = CGFloat(scale)
+        let list = keys.filter { dd.tftUnlock[$0] != nil }
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 4 * s) {
+                ForEach(list, id: \.self) { k in
+                    HStack(alignment: .top, spacing: 6 * s) {
+                        Icon(url: dd.tftUnit(k), size: 18 * s).clipShape(RoundedRectangle(cornerRadius: 3 * s))
+                        Text("🔓 \(dd.tftNames[k] ?? k) 해금: " + (dd.tftUnlock[k] ?? []).joined(separator: " · "))
+                            .font(.system(size: 11 * s)).foregroundStyle(OV.hex(0xE8C26A)).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
     }

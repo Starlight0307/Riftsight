@@ -466,6 +466,22 @@ extension TFTView {
             if let msg = store.teamAdded[id] { Text(msg).font(.system(size: 11)).foregroundStyle(msg.hasSuffix("✓") ? OV.teal : .orange) }
             Button("팀 구성에 추가") { Task { await store.addTeam(d) } }
         }
+        UnlockList(keys: (d["units"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String }, scale: 1.1)
+        if let sim = OPGG.similar[id], !sim.isEmpty {
+            HStack(spacing: 8) {
+                Text("비슷한 조합").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.sub)
+                ForEach(sim, id: \.id) { c in
+                    Button { Task { await store.openDeck(c.id) } } label: {
+                        HStack(spacing: 6) {
+                            TierBadge(text: c.tier, color: TierBadge.tft(c.tier), w: 16)
+                            Text(c.name).font(.system(size: 12, weight: .bold))
+                            Text(String(format: "평균 %.2f등", c.avg)).font(.system(size: 11)).foregroundStyle(Theme.sub)
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 5).background(Theme.line, in: RoundedRectangle(cornerRadius: 6))
+                    }.buttonStyle(.plain).disabled(!store.decks.contains { $0["id"] as? String == c.id })
+                }
+            }
+        }
         HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
@@ -483,16 +499,19 @@ extension TFTView {
                 if units.isEmpty { Text("이 단계 배치 정보가 없어요").foregroundStyle(Theme.sub) }
                 else { TFTBoard(units: units, cell: 48) }
             }
-            let withItems = units.filter { !$0.items.isEmpty }
+            let withItems = TFTBoard.byPriority(units.filter { !$0.items.isEmpty })
             if !withItems.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("챔피언별 아이템").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.sub)
+                    Text("아이템 우선순위").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.sub)
                     ForEach(Array(withItems.enumerated()), id: \.offset) { _, u in
                         HStack(spacing: 8) {
                             Icon(url: u.icon ?? dd.tftUnit(u.key), size: 30)
                                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(TFTBoard.costColor(u.cost ?? dd.tftCost[u.key]), lineWidth: 2))
                                 .tftInfo(u.key, items: u.items)
-                            Text(dd.tftNames[u.key] ?? u.key).font(.system(size: 12, weight: .bold)).frame(width: 70, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(dd.tftNames[u.key] ?? u.key).font(.system(size: 12, weight: .bold))
+                                if let r = TFTBoard.roleLabel(u.role) { Text(r).font(.system(size: 10, weight: .bold)).foregroundStyle(r == "캐리" ? .orange : Theme.sub) }
+                            }.frame(width: 70, alignment: .leading)
                             ForEach(Array(u.items.enumerated()), id: \.offset) { _, i in
                                 Icon(url: dd.tftItems[i]?.icon, size: 26).help(dd.tftItems[i]?.name ?? i)
                             }
