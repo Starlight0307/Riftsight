@@ -80,10 +80,12 @@ struct PanelsView: View {
             }
         case "tft":
             if model.card == nil, model.tftDeck != nil {
-                Panel(title: "", scale: scale * 0.8, opacity: opacity, kind: kind, width: 536, bg: .black, pad: 16) { TFTDeckPanel(model: model, scale: scale * 0.8) }
+                Panel(title: "", scale: scale, opacity: opacity, kind: kind, width: 536, bg: .black, pad: 16) { TFTDeckPanel(model: model, scale: scale) }
             }
-        default:  // lines: 로딩·TFT 시너지·오류 같은 글줄
-            if model.card == nil, !model.lines.isEmpty {
+        default:  // lines: TFT 시너지(그림), 로딩·메타 덱·오류 같은 글줄
+            if model.card == nil, let syn = model.synergy {
+                Panel(title: "🧩 내 시너지", scale: scale, opacity: opacity, kind: kind, width: 340) { SynergyPanel(mine: syn.mine, near: syn.near, scale: scale) }
+            } else if model.card == nil, !model.lines.isEmpty {
                 Panel(title: model.lines.first ?? "", scale: scale, opacity: opacity, kind: kind) {
                     VStack(alignment: .leading, spacing: 6 * scale) {
                         ForEach(Array(model.lines.dropFirst().enumerated()), id: \.offset) { Text($1).font(.system(size: 11 * scale, weight: .medium)) }
@@ -659,5 +661,89 @@ struct TFTChampCard: View {
         .task { await dd.loadBuilds(key) }
         .background(OV.bg)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+// 시너지 창: 내 시너지 육각형(단계 색: 동·은·금·보라, 안 켜진 건 회색) + 가까운 덱(🥇🥈, 겹친 시너지 막대, 핵심 챔피언 얼굴)
+struct SynergyPanel: View {
+    let mine: [(key: String, count: Int)]
+    let near: [(deck: [String: Any], hit: Int, total: Int)]
+    let scale: Double
+    @ObservedObject private var dd = DDragon.shared
+    var s: CGFloat { CGFloat(scale) }
+
+    // 단계: 개수가 넘은 기준 수 (0 = 아직 안 켜짐). 기준을 모르면 1로 봄
+    func tier(_ key: String, _ n: Int) -> Int {
+        guard let lv = dd.tftTraitLevels[key], !lv.isEmpty else { return 1 }
+        return lv.filter { n >= $0 }.count
+    }
+    func next(_ key: String, _ n: Int) -> Int? { dd.tftTraitLevels[key]?.first { $0 > n } }
+
+    var body: some View {
+        let sorted = mine.sorted { (tier($0.key, $0.count), $0.count) > (tier($1.key, $1.count), $1.count) }
+        VStack(alignment: .leading, spacing: 10 * s) {
+            // 시너지 칩: 2줄까지 감싸 보이게 3개씩
+            VStack(alignment: .leading, spacing: 5 * s) {
+                ForEach(Array(stride(from: 0, to: sorted.count, by: 3)), id: \.self) { i in
+                    HStack(spacing: 5 * s) {
+                        ForEach(Array(sorted[i..<min(i + 3, sorted.count)].enumerated()), id: \.offset) { _, t in chip(t.key, t.count) }
+                    }
+                }
+            }
+            if !near.isEmpty {
+                Text("🎯 가까운 덱").font(.system(size: 12 * s, weight: .bold)).foregroundStyle(OV.sub)
+                ForEach(Array(near.enumerated()), id: \.offset) { i, n in deckRow(i, n) }
+            }
+        }
+    }
+
+    func chip(_ key: String, _ n: Int) -> some View {
+        let t = tier(key, n), on = t > 0
+        let c = on ? TraitRow.color(min(t, 4)) : Color(white: 0.35)
+        return HStack(spacing: 4 * s) {
+            ZStack {
+                Hex().fill(c)
+                WebImage(url: dd.tftTraitIcon(key)).colorMultiply(.black).opacity(0.85).frame(width: 13 * s, height: 13 * s)
+            }.frame(width: 20 * s, height: 20 * s)
+            Text(dd.tftNames[key] ?? key).font(.system(size: 11 * s, weight: .semibold)).lineLimit(1)
+            Text(next(key, n).map { "\(n)/\($0)" } ?? "\(n)").font(.system(size: 11 * s, weight: .bold)).foregroundStyle(on ? c : OV.sub)
+        }
+        .padding(.horizontal, 6 * s).padding(.vertical, 3 * s)
+        .background(c.opacity(on ? 0.16 : 0.08), in: Capsule())
+        .overlay(Capsule().stroke(c.opacity(on ? 0.6 : 0.25), lineWidth: 1))
+        .fixedSize()
+    }
+
+    func deckRow(_ i: Int, _ n: (deck: [String: Any], hit: Int, total: Int)) -> some View {
+        let name = (n.deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?"
+        let ratio = n.total > 0 ? Double(n.hit) / Double(n.total) : 0
+        let c: Color = ratio >= 0.7 ? .green : ratio >= 0.4 ? .yellow : .orange
+        let core = (n.deck["units"] as? [[String: Any]] ?? []).filter { $0["isCore"] as? Bool == true }.compactMap { $0["key"] as? String }
+        return VStack(alignment: .leading, spacing: 4 * s) {
+            HStack(spacing: 6 * s) {
+                Text(i == 0 ? "🥇" : "🥈").font(.system(size: 13 * s))
+                Text(name).font(.system(size: 12 * s, weight: .bold)).lineLimit(1)
+                Spacer(minLength: 4 * s)
+                Text("시너지 \(n.hit)/\(n.total)").font(.system(size: 11 * s, weight: .bold)).foregroundStyle(c)
+            }
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(c).frame(width: g.size.width * ratio)
+                }
+            }.frame(height: 4 * s)
+            if !core.isEmpty {
+                HStack(spacing: 4 * s) {
+                    Text("핵심").font(.system(size: 10 * s, weight: .semibold)).foregroundStyle(OV.sub)
+                    ForEach(Array(core.enumerated()), id: \.offset) { _, k in
+                        Icon(url: dd.tftUnit(k), size: 22 * s).clipShape(RoundedRectangle(cornerRadius: 4 * s))
+                            .overlay(RoundedRectangle(cornerRadius: 4 * s).stroke(TFTBoard.costColor(dd.tftCost[k]), lineWidth: 1.5))
+                            .help(dd.tftNames[k] ?? k)
+                    }
+                }
+            }
+        }
+        .padding(8 * s)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6 * s))
     }
 }

@@ -50,6 +50,8 @@ if CommandLine.arguments.contains("--selftest") {
         tftDeck = ((d["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", "final", TFTBoard.units(d, stage: "final"),
                    TFTBoard.traits(d, stage: "final"), d, [("최종", TFTBoard.units(d, stage: "final"), true)])
     }
+    // 시너지 창(그림·색으로 보임): 화면에서 읽은 내 시너지와 가까운 덱. nil 이면 글줄(model.lines)로 보임
+    @Published var synergy: (mine: [(key: String, count: Int)], near: [(deck: [String: Any], hit: Int, total: Int)])?
     @Published var deckBoardPick: String?  // 덱 창 레벨 탭에서 누른 것 (nil = 지금 레벨)
     @Published var deckList: [[String: Any]] = []  // 덱 정보 창 이름을 누르면 펼치는 메타 덱 목록
     @Published var pinnedDeck: String?     // 눌러 고른 덱 id, nil 이면 자동(가까운 덱·1위 덱)
@@ -333,6 +335,8 @@ enum Pref {
                 if lvNow == nil && shopNow.isEmpty { idle = true }  // 레벨 글자·상점이 안 보이면 로비 등 게임 밖
                 let advice = OPGG.closestDecks(seen: seen, decks: rawDecks ?? [], name: { names[$0] })
                 model.lines = advice.lines.isEmpty ? (decks ?? []) : advice.lines
+                let mineList: [(key: String, count: Int)] = mine.map { (key: $0.key, count: $0.value) }
+                if mineList.isEmpty { model.synergy = nil } else { model.synergy = (mine: mineList, near: advice.near) }
                 if model.deckList.isEmpty { model.deckList = rawDecks ?? [] }
                 // 배치도: 가까운 덱(시너지를 못 읽었으면 1위 메타 덱)을 지금 레벨 단계로
                 let autoId = model.pickAutoDeck(best: advice.best?["id"] as? String)
@@ -370,6 +374,7 @@ enum Pref {
                 model.tftDeck = nil
                 let b = await build(g.key, g.name, g.position)
                 model.lines = b.lines
+            model.synergy = nil
                 model.card = b.data.map { .init(key: g.key, name: g.name, position: g.position, data: $0) }
                 let dd = DDragon.shared
                 (model.gold, model.info) = League.info(g.all, item: { dd.itemInfo[$0] }, champ: { dd.champInfo[$0] })
@@ -383,11 +388,13 @@ enum Pref {
             func keys(_ ids: [Int]) -> [String] { ids.compactMap { dd.champIdByKey[$0] } }
             model.card = nil
             model.augments = []
+            model.synergy = nil
             model.lines = ["로딩 중", League.damageLine(mine: keys(l.mine), theirs: keys(l.theirs), { dd.champInfo[$0] })]
         } else if let c = await League.champSelect() {
             model.augments = []
             let b = await build(c.key, c.name, c.position)
             model.lines = b.lines
+            model.synergy = nil
             model.card = b.data.map { .init(key: c.key, name: c.name, position: c.position, data: $0) }
             model.info = []
             model.gold = nil
@@ -411,6 +418,7 @@ enum Pref {
             model.info = []
             model.gold = nil
             model.lines = []
+            model.synergy = nil
             model.augments = []
             idle = true  // 게임·챔프 선택 없음
         }
