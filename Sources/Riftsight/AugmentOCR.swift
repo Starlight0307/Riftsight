@@ -128,6 +128,7 @@ enum AugmentOCR {
         let req = VNRecognizeTextRequest()
         req.recognitionLanguages = ["ko-KR", "en-US"]
         req.recognitionLevel = .accurate
+        req.usesLanguageCorrection = false  // 챔피언·증강체 이름엔 맞춤법 보정이 도움 안 되고 약 20% 느려짐
         try? VNImageRequestHandler(cgImage: img).perform([req])
         // 게임 창만 찍으니 다른 앱 글자(예: VS Code "최적화")는 애초에 안 들어옴
         return (req.results ?? []).compactMap { obs in obs.topCandidates(1).first.map { ($0.string, toDisplay(obs.boundingBox, crop: crop, display: D)) } }

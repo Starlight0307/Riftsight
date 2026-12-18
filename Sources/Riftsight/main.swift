@@ -92,6 +92,7 @@ enum Pref {
     var itemSetFor: String?    // 아이템 세트를 넣어 준 챔피언
     var decks: [String]?
     var rawDecks: [[String: Any]]?
+    var idle = false  // 이번 갱신에서 게임 화면이 아니었음 → 다음 갱신까지 길게 쉼
     var decksAt = Date.distantPast  // OP.GG 통계는 계속 갱신되니 한 시간마다 다시 받음
     var champIds: [String: Int] = [:]
     var lolAugCache: [String: AugmentOCR.Keyed] = [:]
@@ -284,8 +285,10 @@ enum Pref {
 
     func loop() async {
         while true {
+            idle = false
             await tick()
-            try? await Task.sleep(for: .milliseconds(1500))
+            // 게임 화면이 아닐 때(로비·다른 앱 사용 중·게임 없음)는 덜 자주 확인해 CPU 절약
+            try? await Task.sleep(for: .milliseconds(idle ? 5000 : 1500))
         }
     }
 
@@ -296,6 +299,9 @@ enum Pref {
         let tftApp = NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.riotgames.league.teamfighttactics" }
         let isTFT = g?.mode == "TFT" || (g == nil && tftApp)
         if !isTFT { model.shop = [] }
+        // TFT 가 앞에 없으면(다른 앱 사용 중) 화면을 읽지 않고 지난 표시를 그대로 둠
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if isTFT && g == nil && front != "com.riotgames.league.teamfighttactics" && front != Bundle.main.bundleIdentifier { idle = true; return }
         if isTFT {
             do {
                 if Date().timeIntervalSince(decksAt) > 3600 { decks = nil; rawDecks = nil; model.deckList = []; decksAt = Date() }
@@ -315,6 +321,7 @@ enum Pref {
                 if let lvNow { if lvNow < lastLevel { model.owned = [:]; model.autoDeck = nil }; if lvNow != lastLevel { model.deckBoardPick = nil }; lastLevel = lvNow }  // 레벨이 오르면 탭도 지금 레벨로
                 let shopNow = TFTShop.shop(lines, aspect: NSScreen.main.map { $0.frame.width / $0.frame.height } ?? 1.6, champ: dd.tftChampKey)
                 trackPurchases(shopNow)
+                if lvNow == nil && shopNow.isEmpty { idle = true }  // 레벨 글자·상점이 안 보이면 로비 등 게임 밖
                 let advice = OPGG.closestDecks(seen: seen, decks: rawDecks ?? [], name: { names[$0] })
                 model.lines = advice.lines.isEmpty ? (decks ?? []) : advice.lines
                 if model.deckList.isEmpty { model.deckList = rawDecks ?? [] }
@@ -346,6 +353,7 @@ enum Pref {
                     }
                 }
                 model.augments = AugmentOCR.tftChoices(AugmentOCR.hits(AugmentOCR.tft(), lines))
+                if !model.augments.isEmpty { idle = false }  // 증강 선택 화면은 상점이 가려도 자주 확인
                 if scanAugments && AugmentOCR.denied { model.lines.append(Self.deniedLine) }
             }
         } else if let g {
@@ -395,6 +403,7 @@ enum Pref {
             model.gold = nil
             model.lines = []
             model.augments = []
+            idle = true  // 게임·챔프 선택 없음
         }
     }
 
