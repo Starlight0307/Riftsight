@@ -357,8 +357,10 @@ enum Pref {
                     // 이 갱신 도중에 다른 덱을 눌렀으면 예전 덱으로 덮지 않음
                     if let p = model.pinnedDeck, p != deck["id"] as? String { return }
                     model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck, boards)
-                    // 챔피언별 아이템 추천은 덱 창을 바꾼 뒤에 받음 (앞에서 받으면 덱 바꾸기가 몇 초 늦어 두 번 누르게 됐음)
-                    for u in deck["units"] as? [[String: Any]] ?? [] { if let k = u["key"] as? String { await DDragon.shared.loadBuilds(k) } }
+                    // 챔피언별 아이템 추천은 따로 뒤에서 받음: 챔피언마다 OP.GG 에 0.5초씩 물어 기다리면
+                    // 처음 보는 덱마다 덱 창·상점 '덱' 표시가 4~5초 늦었음 (받은 건 캐시되어 다시 묻지 않음)
+                    let keys = (deck["units"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String }
+                    Task { for k in keys { await DDragon.shared.loadBuilds(k) } }
                     // 상점: 최종 덱 챔피언만 '덱' 테두리, 레벨 8까지는 시너지 배지 (OP.GG 처럼 9부터 숨김).
                     // 레벨별 배치(buildUp)의 초반 대체 챔피언까지 넣으면 덱과 상관없어 보이는 챔피언도 '덱'으로 뜸
                     let deckKeys = Set((deck["units"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String })

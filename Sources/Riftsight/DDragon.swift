@@ -87,7 +87,12 @@ import Foundation
     private(set) var tftChampTraits: [String: [String]] = [:] // 지금 시즌 챔피언 키 → 시너지 키 (OP.GG, 상점 이름 맞추기에도 씀)
     func tftChampKey(_ name: String) -> String? {
         if champByName.isEmpty { champByName = Dictionary(tftChampTraits.keys.compactMap { k in tftNames[k].map { (AugmentOCR.norm($0), k) } }, uniquingKeysWith: { a, _ in a }) }
-        return champByName[AugmentOCR.norm(name)]
+        let n = AugmentOCR.norm(name)
+        if let k = champByName[n] { return k }
+        // 한 글자 잘못 읽음 보정: 3글자 이상, 길이 같은 이름 중 1글자만 다르고 그런 이름이 하나뿐일 때 (예: "갈리요" → 갈리오)
+        guard n.count >= 3 else { return nil }
+        let near = champByName.filter { $0.key.count == n.count && AugmentOCR.distance(Array($0.key), Array(n)) == 1 }
+        return near.count == 1 ? near.first?.value : nil
     }
     private var champByName: [String: String] = [:]
     func traitKey(_ s: String) -> String? { tftTraits[TFTShop.loose(s)] }
