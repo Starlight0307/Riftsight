@@ -59,8 +59,13 @@ enum Theme {
         detailFailed = detail == nil
     }
 
+    var decksAt = Date.distantPast
+    // 한 시간 지났으면 다시 받음 (오버레이와 같음). 실패하면 이전 목록 유지
     func loadDecks() async {
-        if decks.isEmpty { decks = await OPGG.rawMetaDecks() }
+        if Date().timeIntervalSince(decksAt) > 3600 {
+            let fresh = await OPGG.rawMetaDecks()
+            if !fresh.isEmpty { decks = fresh; decksAt = Date() }
+        }
         await DDragon.shared.loadTFT()
     }
 }
@@ -389,7 +394,7 @@ struct TFTView: View {
                 ForEach(Array(store.decks.enumerated()), id: \.offset) { _, d in deckCard(d) }
             }.padding(20)
         }
-        .task { await store.loadDecks() }
+        .task { while !Task.isCancelled { await store.loadDecks(); try? await Task.sleep(for: .seconds(60)) } }  // 1분마다 확인, 한 시간 지났을 때만 받음
     }
 
     func deckCard(_ d: [String: Any]) -> some View {
