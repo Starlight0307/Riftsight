@@ -230,7 +230,7 @@ struct TFTDeckPanel: View {
         VStack(alignment: .leading, spacing: 4 * s) {
             ForEach(Array(model.shownDecks().prefix(20).enumerated()), id: \.offset) { _, d in
                 let id = d["id"] as? String, stat = d["stat"] as? [String: Any]
-                Button { model.pinnedDeck = id; model.deckListOpen = false } label: {
+                Button { model.pin(d) } label: {
                     VStack(alignment: .leading, spacing: 3 * s) {
                         HStack(spacing: 6 * s) {
                             tierBadge(stat?["opTier"] as? String ?? "-", 16 * s)

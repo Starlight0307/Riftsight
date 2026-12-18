@@ -44,6 +44,13 @@ if CommandLine.arguments.contains("--selftest") {
     }
     @Published var deckExpanded = false    // 덱 창 ⌄ 펼침 (핵심 유닛 아이템·레벨별 배치)
     @Published var deckPage = 0
+    // 덱 목록에서 누름: 바로 그 덱(최종 배치)으로 보여 주고, 다음 갱신 때 레벨별 배치·지금 단계로 채움
+    func pin(_ d: [String: Any]) {
+        pinnedDeck = d["id"] as? String
+        deckListOpen = false
+        tftDeck = ((d["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", "final", TFTBoard.units(d, stage: "final"),
+                   TFTBoard.traits(d, stage: "final"), d, [("최종", TFTBoard.units(d, stage: "final"), true)])
+    }
     @Published var deckBoardPick: String?  // 덱 창 레벨 탭에서 누른 것 (nil = 지금 레벨)
     @Published var deckList: [[String: Any]] = []  // 덱 정보 창 이름을 누르면 펼치는 메타 덱 목록
     @Published var pinnedDeck: String?     // 눌러 고른 덱 id, nil 이면 자동(가까운 덱·1위 덱)
@@ -322,11 +329,14 @@ enum Pref {
                     let seenLevel = lines.lazy.filter { $0.0.hasSuffix("레벨") }.compactMap { l in Int(l.0.replacingOccurrences(of: " ", with: "").dropLast(2)) }.first { (1...10).contains($0) }
                     let level = (g?.all["activePlayer"] as? [String: Any])?["level"] as? Int ?? seenLevel
                     let stage = TFTBoard.stage(forLevel: level, buildUp: bu)
-                    for u in deck["units"] as? [[String: Any]] ?? [] { if let k = u["key"] as? String { await DDragon.shared.loadBuilds(k) } }
                     // 본창처럼 레벨마다 배치 탭 (current = 지금 레벨 단계). 빌드업이 없으면 최종 덱 하나
                     let boards = bu.isEmpty ? [("최종", TFTBoard.units(deck, stage: "final"), true)]
                         : bu.keys.sorted().map { l in ("Lv.\(l)", TFTBoard.units(deck, stage: "\(l)", buildUp: bu), "\(l)" == stage) }
+                    // 이 갱신 도중에 다른 덱을 눌렀으면 예전 덱으로 덮지 않음
+                    if let p = model.pinnedDeck, p != deck["id"] as? String { return }
                     model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck, boards)
+                    // 챔피언별 아이템 추천은 덱 창을 바꾼 뒤에 받음 (앞에서 받으면 덱 바꾸기가 몇 초 늦어 두 번 누르게 됐음)
+                    for u in deck["units"] as? [[String: Any]] ?? [] { if let k = u["key"] as? String { await DDragon.shared.loadBuilds(k) } }
                     // 상점: 최종 덱 챔피언만 '덱' 테두리, 레벨 8까지는 시너지 배지 (OP.GG 처럼 9부터 숨김).
                     // 레벨별 배치(buildUp)의 초반 대체 챔피언까지 넣으면 덱과 상관없어 보이는 챔피언도 '덱'으로 뜸
                     let deckKeys = Set((deck["units"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String })
