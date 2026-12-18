@@ -140,17 +140,16 @@ struct TFTDeckPanel: View {
                                 .rotationEffect(.degrees(model.deckExpanded ? 180 : 0)).frame(width: 24 * s, height: 36 * s).contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
-                    if model.deckExpanded { expanded(deckUnits, boards: t.boards) }
+                    levelBoards(t.boards)
+                    if model.deckExpanded { expanded(deckUnits) }
                 }
             }
         }
     }
 
-    // 펼침: 위 1px 선 아래 쪽 넘김 — 1쪽 핵심 유닛 아이템 표(OP.GG), 2쪽 레벨별 배치(Riftsight)
-    func expanded(_ units: [TFTBoard.Unit], boards: [(label: String, units: [TFTBoard.Unit], current: Bool)]) -> some View {
-        let pages = boards.isEmpty ? 1 : 2, page = min(model.deckPage, pages - 1)
-        return VStack(alignment: .leading, spacing: 12 * s) {
-            if page == 0 {
+    // 펼침: 위 1px 선 아래 핵심 유닛 아이템 표(OP.GG)
+    func expanded(_ units: [TFTBoard.Unit]) -> some View {
+        VStack(alignment: .leading, spacing: 12 * s) {
                 LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 12 * s) {
                     ForEach(Array(units.prefix(6).enumerated()), id: \.offset) { _, u in
                         let items = u.items.isEmpty ? dd.tftBuilds[u.key]?.first?.items ?? [] : u.items
@@ -168,7 +167,15 @@ struct TFTDeckPanel: View {
                         }
                     }
                 }
-            } else {
+        }
+        .padding(.top, 12 * s)
+        .overlay(alignment: .top) { Rectangle().fill(Self.divider).frame(height: 1) }
+        .padding(.top, 16 * s)
+    }
+
+    // 레벨별 배치: 덱 창에 늘 보임 (펼치지 않아도). 탭은 본창과 같고, 누른 탭이 없으면 지금 레벨
+    @ViewBuilder func levelBoards(_ boards: [(label: String, units: [TFTBoard.Unit], current: Bool)]) -> some View {
+        if !boards.isEmpty {
                 // 레벨 탭 (본창과 같음): 누른 탭, 없으면 지금 레벨
                 let sel = boards.first { $0.label == model.deckBoardPick } ?? boards.first { $0.current } ?? boards[0]
                 VStack(alignment: .leading, spacing: 10 * s) {
@@ -183,22 +190,10 @@ struct TFTDeckPanel: View {
                         }
                     }
                     if sel.units.isEmpty { Text("이 단계 배치 정보가 없어요").font(.system(size: 12 * s)).foregroundStyle(Self.sub) }
-                    else { TFTBoard(units: sel.units, cell: 44 * s) }
+                    else { TFTBoard(units: sel.units, cell: 34 * s) }
                 }
-            }
-            if pages > 1 {
-                HStack(spacing: 8 * s) {
-                    Spacer()
-                    pageButton("chevron.left", enabled: page > 0) { model.deckPage = page - 1 }
-                    Text("\(page + 1) / \(pages)").font(.system(size: 12 * s)).foregroundStyle(Self.sub)
-                    pageButton("chevron.right", enabled: page < pages - 1) { model.deckPage = page + 1 }
-                    Spacer()
-                }
-            }
+            .padding(.top, 12 * s)
         }
-        .padding(.top, 12 * s)
-        .overlay(alignment: .top) { Rectangle().fill(Self.divider).frame(height: 1) }
-        .padding(.top, 16 * s)
     }
 
     // 스위치: 트랙 32×12 #31313C, 손잡이 16 (꺼짐 #515163, 켜짐 오른쪽 16px·강조색)
@@ -215,14 +210,6 @@ struct TFTDeckPanel: View {
                     }
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).help("이번 판에 상점에서 산 챔피언 기준 (판 챔피언·회전초밥·전리품은 못 셈)")
-    }
-
-    func pageButton(_ icon: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11 * s, weight: .bold)).frame(width: 18 * s, height: 18 * s).padding(2 * s)
-                .foregroundStyle(enabled ? .white : Self.sub)
-                .background(enabled ? OV.hex(0x32323C) : .clear, in: RoundedRectangle(cornerRadius: 4 * s))
-        }.buttonStyle(.plain).disabled(!enabled)
     }
 
     // 덱 변경 목록: 등급 · 이름 · 평균 등수 · 유닛 그림 (지금 덱은 ✓)

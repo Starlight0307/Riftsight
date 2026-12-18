@@ -42,8 +42,7 @@ if CommandLine.arguments.contains("--selftest") {
         }
         return list
     }
-    @Published var deckExpanded = false    // 덱 창 ⌄ 펼침 (핵심 유닛 아이템·레벨별 배치)
-    @Published var deckPage = 0
+    @Published var deckExpanded = false    // 덱 창 ⌄ 펼침 (핵심 유닛 아이템). 레벨별 배치는 늘 보임
     // 덱 목록에서 누름: 바로 그 덱(최종 배치)으로 보여 주고, 다음 갱신 때 레벨별 배치·지금 단계로 채움
     func pin(_ d: [String: Any]) {
         pinnedDeck = d["id"] as? String
