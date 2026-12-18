@@ -112,29 +112,32 @@ enum AugmentOCR {
         // 롤·TFT 게임 창이 없으면 읽지 않음
         let games = content.windows.filter { gameApps.contains($0.owningApplication?.bundleIdentifier ?? "") }
         guard !games.isEmpty else { return [] }
-        // 화면 전체를 찍되(위치가 정확함) 오버레이·정보 창(덱 정보의 챔피언 이름 등)만 뺀다.
-        // 게임 창만 넣거나(including) 나머지를 모두 빼면 ScreenCaptureKit 이 창 모드 게임 창을 왼쪽 끝으로 옮겨 그려 위치가 어긋남
-        let mine = content.windows.filter { $0.windowID == window || $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier }
+        // 디스코드 화면 공유처럼 게임 창 하나만 찍음(desktopIndependentWindow): 위에 겹친 다른 창·내 오버레이는 안 찍히고,
+        // 창 크기만큼만 읽어 CPU 절약. 그림 = 창 자체라 창 위치(frame)로 화면 좌표로 되돌림.
+        // (예전 SCContentFilter(display:including:) 는 창을 그림 왼쪽 끝으로 옮겨 그려 위치가 어긋났음 — 그것과 다른 방식)
+        guard let game = games.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return [] }
+        let D = display.frame.size
+        let crop = game.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
         let cfg = SCStreamConfiguration()
-        cfg.width = display.width * 2
-        cfg.height = display.height * 2
-        guard let img = try? await SCScreenshotManager.captureImage(
-            contentFilter: SCContentFilter(display: display, excludingWindows: mine), configuration: cfg) else { return [] }
-        // 게임 창 영역(Vision 좌표: 왼쪽 아래 원점, 0~1)
-        let areas = games.map { w in
-            CGRect(x: (w.frame.minX - display.frame.minX) / display.frame.width,
-                   y: 1 - (w.frame.maxY - display.frame.minY) / display.frame.height,
-                   width: w.frame.width / display.frame.width, height: w.frame.height / display.frame.height)
-        }
+        cfg.width = Int(crop.width) * 2
+        cfg.height = Int(crop.height) * 2
+        cfg.ignoreShadowsSingleWindow = true
+        guard crop.width > 0, let img = try? await SCScreenshotManager.captureImage(
+            contentFilter: SCContentFilter(desktopIndependentWindow: game), configuration: cfg) else { return [] }
 
         let req = VNRecognizeTextRequest()
         req.recognitionLanguages = ["ko-KR", "en-US"]
         req.recognitionLevel = .accurate
         try? VNImageRequestHandler(cgImage: img).perform([req])
-        // 게임 창 안의 글자만 남김: 다른 앱 글자(예: VS Code 상태 줄 "화면 읽기 프로그램이 최적화됨" → 증강체 '최적화')를
-        // 증강체·상점·시너지로 잘못 읽지 않게
-        return (req.results ?? []).compactMap { obs in obs.topCandidates(1).first.map { ($0.string, obs.boundingBox) } }
-            .filter { line in areas.contains { $0.contains(CGPoint(x: line.1.midX, y: line.1.midY)) } }
+        // 게임 창만 찍으니 다른 앱 글자(예: VS Code "최적화")는 애초에 안 들어옴
+        return (req.results ?? []).compactMap { obs in obs.topCandidates(1).first.map { ($0.string, toDisplay(obs.boundingBox, crop: crop, display: D)) } }
+    }
+
+    // 잘라 찍은 그림 안 Vision 좌표(왼쪽 아래 원점, 0~1) → 화면 전체 기준 같은 좌표. crop 은 화면 점 단위, 왼쪽 위 원점
+    static func toDisplay(_ b: CGRect, crop: CGRect, display D: CGSize) -> CGRect {
+        CGRect(x: (crop.minX + b.minX * crop.width) / D.width,
+               y: 1 - (crop.minY + (1 - b.minY) * crop.height) / D.height,
+               width: b.width * crop.width / D.width, height: b.height * crop.height / D.height)
     }
 
     // 직접 적은 등급은 그대로 두고, 나머지는 OP.GG 웹 등급으로 채운다(메모에 OP.GG 표시 → 다음 갱신 때 새 값으로 바뀜)
@@ -152,6 +155,9 @@ enum AugmentOCR {
 
     static func selfTest() {
         // 등급표 없이 매칭 규칙만 확인
+        // 화면 1000×500 중 (100,50)에서 400×200 을 잘라 찍었을 때: 잘린 그림의 왼쪽 아래 끝 = 화면 x 0.1, y(아래 원점) 1-(50+200)/500
+        let r = toDisplay(CGRect(x: 0, y: 0, width: 1, height: 1), crop: CGRect(x: 100, y: 50, width: 400, height: 200), display: CGSize(width: 1000, height: 500))
+        assert(abs(r.minX - 0.1) < 1e-9 && abs(r.minY - 0.5) < 1e-9 && abs(r.width - 0.4) < 1e-9 && abs(r.height - 0.4) < 1e-9, "toDisplay \(r)")
         let k = keyed(["대출 선지급": Entry(tier: "A", note: ""), "초월": Entry(tier: "S", note: ""), "꽃피는 새벽의 검 업그레이드": Entry(tier: "B", note: ""), "업그레이드: 즈롯 차원문": Entry(tier: "C", note: "")])
         func m(_ l: String) -> String? { match(l, in: k)?.0 }
         assert(m("대출 선지급") == "대출 선지급")
