@@ -326,7 +326,9 @@ enum Pref {
                 let lines = scanAugments ? await AugmentOCR.read(excluding: CGWindowID(window.windowNumber)) : []
                 let dd = DDragon.shared, names = dd.tftNames
                 // 왼쪽 시너지 목록에서 내 시너지와 개수 ("5 Ionic Spark", 이름 아래 "1 / 2")
-                let mine = TFTShop.myTraits(lines, key: dd.traitKey)
+                // 내 시너지는 "N레벨" 글자 줄보다 위 글자에서만 (그 아래는 상점 카드 — 카드에 적힌 시너지 이름을 세지 않게)
+                let levelBox = lines.first { $0.0.replacingOccurrences(of: " ", with: "").hasSuffix("레벨") }?.1
+                let mine = TFTShop.myTraits(levelBox.map { b in lines.filter { $0.1.minY > b.maxY } } ?? lines, key: dd.traitKey)
                 let seen = Set(mine.keys)
                 // 새 판: 화면 레벨이 줄면(다음 판 1~2레벨) 산 챔피언 기록을 비움
                 let lvNow = lines.lazy.filter { $0.0.hasSuffix("레벨") }.compactMap { l in Int(l.0.replacingOccurrences(of: " ", with: "").dropLast(2)) }.first { (1...10).contains($0) }

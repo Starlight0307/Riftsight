@@ -125,13 +125,27 @@ enum AugmentOCR {
         guard crop.width > 0, let img = try? await SCScreenshotManager.captureImage(
             contentFilter: SCContentFilter(desktopIndependentWindow: game), configuration: cfg) else { return [] }
 
+        // 화면 전체를 한 번에 읽으면 왼쪽 시너지 목록 줄을 절반쯤 빠뜨림(실측: 펜타킬·학살자 등 누락) → 그 부분만 잘라 한 번 더 읽어 바꿔 넣음.
+        // 시너지 목록 영역 = 창 그림의 왼쪽 25%, 위에서 12~85% (Vision 좌표: 왼쪽 아래 원점)
+        let panel = CGRect(x: 0, y: 0.15, width: 0.25, height: 0.73)
+        var lines = recognize(img).filter { !panel.contains(CGPoint(x: $0.1.midX, y: $0.1.midY)) }
+        let W = Double(img.width), H = Double(img.height)
+        if let part = img.cropping(to: CGRect(x: 0, y: H * (1 - panel.maxY), width: W * panel.width, height: H * panel.height)) {
+            lines += recognize(part).map { ($0.0, CGRect(x: panel.minX + $0.1.minX * panel.width, y: panel.minY + $0.1.minY * panel.height,
+                                                        width: $0.1.width * panel.width, height: $0.1.height * panel.height)) }
+        }
+        // 게임 창만 찍으니 다른 앱 글자(예: VS Code "최적화")는 애초에 안 들어옴
+        return lines.map { ($0.0, toDisplay($0.1, crop: crop, display: D)) }
+    }
+
+    // 그림 한 장 글자 인식: (글자, Vision 좌표 상자)
+    static func recognize(_ img: CGImage) -> [(String, CGRect)] {
         let req = VNRecognizeTextRequest()
         req.recognitionLanguages = ["ko-KR", "en-US"]
         req.recognitionLevel = .accurate
         req.usesLanguageCorrection = false  // 챔피언·증강체 이름엔 맞춤법 보정이 도움 안 되고 약 20% 느려짐
         try? VNImageRequestHandler(cgImage: img).perform([req])
-        // 게임 창만 찍으니 다른 앱 글자(예: VS Code "최적화")는 애초에 안 들어옴
-        return (req.results ?? []).compactMap { obs in obs.topCandidates(1).first.map { ($0.string, toDisplay(obs.boundingBox, crop: crop, display: D)) } }
+        return (req.results ?? []).compactMap { obs in obs.topCandidates(1).first.map { ($0.string, obs.boundingBox) } }
     }
 
     // 잘라 찍은 그림 안 Vision 좌표(왼쪽 아래 원점, 0~1) → 화면 전체 기준 같은 좌표. crop 은 화면 점 단위, 왼쪽 위 원점
