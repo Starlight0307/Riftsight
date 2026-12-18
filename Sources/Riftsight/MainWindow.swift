@@ -26,7 +26,8 @@ enum Theme {
     @Published var detailFailed = false
     @Published var decks: [[String: Any]] = []
     @Published var openDeck: String?          // 펼친 덱 id (배치도·아이템 보기)
-    @Published var deckStage = "final"
+    @Published var deckStage = "final" { didSet { deckVariant = 0 } }
+    @Published var deckVariant = 0  // 레벨 안 배치 후보 (0 = 가장 많이 쓰인 것)
     @Published var buildUps: [String: TFTBoard.BuildUp] = [:]  // 덱 id → 레벨 4~10 배치 (펼칠 때 받음)
     @Published var teamAdded: [String: String] = [:]           // 덱 id → 팀 구성 추가 결과 문구
 
@@ -451,7 +452,10 @@ extension TFTView {
     // 펼친 덱: 레벨 탭 + 배치도 + (최종) 챔피언별 아이템
     func deckDetail(_ d: [String: Any]) -> some View {
         let bu = store.buildUps[d["id"] as? String ?? ""]
-        let units = TFTBoard.units(d, stage: store.deckStage, buildUp: bu)
+        // 레벨 탭이면 고른 후보 배치, 아니면 공식 배치
+        let variants = Int(store.deckStage).flatMap { bu?[$0]?.variants } ?? []
+        let vi = min(store.deckVariant, max(variants.count - 1, 0))
+        let units = variants.isEmpty ? TFTBoard.units(d, stage: store.deckStage, buildUp: bu) : variants[vi].units
         let deck = (d["stat"] as? [String: Any])?["deck"] as? [String: Any], id = d["id"] as? String ?? ""
         return VStack(alignment: .leading, spacing: 16) {
         HStack(spacing: 18) {
@@ -473,7 +477,9 @@ extension TFTView {
                             .background(store.deckStage == key ? OV.teal.opacity(0.12) : Theme.line, in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
-                TraitRow(traits: TFTBoard.traits(d, stage: store.deckStage, buildUp: bu), size: 24, names: true)
+                if variants.count > 1 { VariantPicker(variants: variants, selected: $store.deckVariant).frame(maxWidth: 560) }
+                TraitRow(traits: variants.isEmpty ? TFTBoard.traits(d, stage: store.deckStage, buildUp: bu)
+                                 : variants[vi].traits.filter { $0.style > 0 }.sorted { ($0.style, $0.count) > ($1.style, $1.count) }, size: 24, names: true)
                 if units.isEmpty { Text("이 단계 배치 정보가 없어요").foregroundStyle(Theme.sub) }
                 else { TFTBoard(units: units, cell: 48) }
             }

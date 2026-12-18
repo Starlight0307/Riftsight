@@ -189,36 +189,15 @@ struct TFTDeckPanel: View {
                             }.buttonStyle(.plain)
                         }
                     }
-                    // OP.GG 처럼 이 레벨의 후보 배치들: 판 수·라운드 승률, 눌러 바꿈
+                    // OP.GG 처럼 이 레벨의 후보 배치들(최대 9): 판 수·라운드 승률, 눌러 바꿈
                     let vi = min(model.deckVariant, max(sel.variants.count - 1, 0))
-                    if sel.variants.count > 1 {
-                        HStack(spacing: 4 * s) {
-                            ForEach(Array(sel.variants.enumerated()), id: \.offset) { i, v in
-                                Button { model.deckVariant = i } label: {
-                                    VStack(spacing: 1 * s) {
-                                        Text("\(i + 1)안 · \(v.play)판").font(.system(size: 11 * s, weight: .bold))
-                                        Text(v.play > 0 ? String(format: "승률 %.1f%%", Double(v.win) / Double(v.play) * 100) : "-")
-                                            .font(.system(size: 10 * s, weight: .semibold)).foregroundStyle(winColor(v))
-                                    }
-                                    .padding(.horizontal, 8 * s).padding(.vertical, 3 * s)
-                                    .foregroundStyle(i == vi ? .white : Self.sub)
-                                    .background(i == vi ? OV.hex(0x006AFD).opacity(0.35) : OV.hex(0x1C1C1F), in: RoundedRectangle(cornerRadius: 4 * s))
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }
+                    if sel.variants.count > 1 { VariantPicker(variants: sel.variants, selected: $model.deckVariant, scale: s) }
                     let units = sel.variants.isEmpty ? sel.units : sel.variants[vi].units
                     if units.isEmpty { Text("이 단계 배치 정보가 없어요").font(.system(size: 12 * s)).foregroundStyle(Self.sub) }
                     else { TFTBoard(units: units, cell: 34 * s) }
                 }
             .padding(.top, 12 * s)
         }
-    }
-
-    // 라운드 승률 색: 60%↑ 초록, 50%↑ 노랑, 그 아래 주황
-    func winColor(_ v: TFTBoard.Variant) -> Color {
-        let r = v.play > 0 ? Double(v.win) / Double(v.play) : 0
-        return r >= 0.6 ? .green : r >= 0.5 ? .yellow : .orange
     }
 
     // 스위치: 트랙 32×12 #31313C, 손잡이 16 (꺼짐 #515163, 켜짐 오른쪽 16px·강조색)
@@ -261,6 +240,39 @@ struct TFTDeckPanel: View {
                     }
                     .padding(6 * s)
                     .background(id == current ? OV.hex(0x006AFD).opacity(0.3) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 6 * s))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// 레벨 안 배치 후보 버튼들 (오버레이 덱 창·본창 덱 상세 공용). 한 줄에 다 안 들어가면 여러 줄로
+struct VariantPicker: View {
+    let variants: [TFTBoard.Variant]
+    @Binding var selected: Int
+    var scale: CGFloat = 1
+    var s: CGFloat { scale }
+
+    // 라운드 승률 색: 60%↑ 초록, 50%↑ 노랑, 그 아래 주황
+    static func winColor(_ v: TFTBoard.Variant) -> Color {
+        let r = v.play > 0 ? Double(v.win) / Double(v.play) : 0
+        return r >= 0.6 ? .green : r >= 0.5 ? .yellow : .orange
+    }
+
+    var body: some View {
+        let vi = min(selected, max(variants.count - 1, 0))
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84 * s), spacing: 4 * s)], alignment: .leading, spacing: 4 * s) {
+            ForEach(Array(variants.enumerated()), id: \.offset) { i, v in
+                Button { selected = i } label: {
+                    VStack(spacing: 1 * s) {
+                        Text("\(i + 1)안 · \(v.play)판").font(.system(size: 11 * s, weight: .bold))
+                        Text(v.play > 0 ? String(format: "승률 %.1f%%", Double(v.win) / Double(v.play) * 100) : "-")
+                            .font(.system(size: 10 * s, weight: .semibold)).foregroundStyle(Self.winColor(v))
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 3 * s)
+                    .foregroundStyle(i == vi ? .white : Color(white: 0.6))
+                    .background(i == vi ? OV.hex(0x006AFD).opacity(0.35) : OV.hex(0x1C1C1F), in: RoundedRectangle(cornerRadius: 4 * s))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }

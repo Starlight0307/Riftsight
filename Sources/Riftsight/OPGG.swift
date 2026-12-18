@@ -387,9 +387,9 @@ enum OPGG {
             all[l, default: []].append(.init(units: units.compactMap(TFTBoard.unit), traits: tr.compactMap(TFTBoard.trait),
                                               play: b["play"] as? Int ?? 0, win: b["win"] as? Int ?? 0))
         }
-        // 판 수 많은 순 후보 3개까지, 대표는 가장 많이 쓰인 것
+        // 판 수 많은 순 후보 9개까지(OP.GG 앱과 같음), 대표는 가장 많이 쓰인 것
         return all.mapValues { v in
-            let top = Array(v.sorted { $0.play > $1.play }.prefix(3))
+            let top = Array(v.sorted { $0.play > $1.play }.prefix(9))
             return (top[0].units, top[0].traits, top)
         }
     }
