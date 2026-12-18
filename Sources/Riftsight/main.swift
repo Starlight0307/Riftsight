@@ -208,7 +208,17 @@ enum Pref {
     }
 
     func layoutPanels() {
-        for k in Self.stack { panels[k]?.setFrameTopLeftPoint(topLeft(k)) }
+        // 위 창(쌓는 순서상 앞)이 길어져 옮겨 둔 아래 창과 겹치면 아래 창을 그 밑으로 밀어냄 (저장된 위치는 안 바꿈)
+        var placed: [NSRect] = []
+        for k in Self.stack {
+            guard let p = panels[k] else { continue }
+            var tl = topLeft(k)
+            if p.frame.height > 4 {
+                for r in placed where NSRect(x: tl.x, y: tl.y - p.frame.height, width: p.frame.width, height: p.frame.height).intersects(r) { tl.y = min(tl.y, r.minY - 12) }
+                placed.append(NSRect(x: tl.x, y: tl.y - p.frame.height, width: p.frame.width, height: p.frame.height))
+            }
+            p.setFrameTopLeftPoint(tl)
+        }
     }
 
     func dragPanel(_ kind: String) {
