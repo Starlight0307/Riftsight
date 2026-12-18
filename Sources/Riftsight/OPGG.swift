@@ -199,7 +199,9 @@ enum OPGG {
     // 새 시즌은 Community Dragon 보다 OP.GG 에 먼저 올라오므로, 덱 페이지 안 유닛·시너지·아이템 이름·그림을 대신 쓴다 (비공식)
     // 결과: 키 → (종류 tft-champion·tft-trait·tft-item, 한글 이름, 그림 주소, 코스트)
     static func compsPage() async -> String {
-        var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps")!)
+        // OP.GG 앱 홈과 같은 조건: 한국·전체 티어·최근 72시간 (앱은 tft-api v4/decks?region=kr&window=72).
+        // 웹 기본값(전 지역·플래티넘+)은 OP 등급이 거의 안 나와 앱과 달랐음
+        var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps?region=kr&tier=all")!)
         req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
         return (try? await URLSession.shared.data(for: req)).flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
     }
@@ -272,7 +274,9 @@ enum OPGG {
     }
 
     static func rawMetaDecks() async -> [[String: Any]] {
-        var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps")!)
+        // OP.GG 앱 홈과 같은 조건: 한국·전체 티어·최근 72시간 (앱은 tft-api v4/decks?region=kr&window=72).
+        // 웹 기본값(전 지역·플래티넘+)은 OP 등급이 거의 안 나와 앱과 달랐음
+        var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps?region=kr&tier=all")!)
         req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
         if let (d, _) = try? await URLSession.shared.data(for: req), let html = String(data: d, encoding: .utf8) {
             let web = parseWebComps(html)

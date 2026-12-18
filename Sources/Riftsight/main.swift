@@ -85,6 +85,7 @@ enum Pref {
     var itemSetFor: String?    // 아이템 세트를 넣어 준 챔피언
     var decks: [String]?
     var rawDecks: [[String: Any]]?
+    var decksAt = Date.distantPast  // OP.GG 통계는 계속 갱신되니 한 시간마다 다시 받음
     var champIds: [String: Int] = [:]
     var lolAugCache: [String: AugmentOCR.Keyed] = [:]
     var lastShop: [(key: String, x: CGFloat)] = []
@@ -290,6 +291,7 @@ enum Pref {
         if !isTFT { model.shop = [] }
         if isTFT {
             do {
+                if Date().timeIntervalSince(decksAt) > 3600 { decks = nil; rawDecks = nil; model.deckList = []; decksAt = Date() }
                 if decks == nil { decks = await OPGG.metaDecks() }
                 model.card = nil
                 model.info = []
