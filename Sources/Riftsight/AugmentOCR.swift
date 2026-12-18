@@ -55,8 +55,9 @@ enum AugmentOCR {
     // 가장 가까운 이름이 둘 이상이면 고르지 않는다 (엉뚱한 등급을 띄우느니 안 띄움).
     // 길이는 한 글자 차이까지만: 시너지 "스타 제조기"가 증강체 "스타 제조기 왕관"처럼 뒤가 빠진 이름으로 잡히지 않게
     static func fuzzy(_ n: String, in k: Keyed) -> (String, Entry)? {
-        guard n.count >= 4 else { return nil }
-        let a = Array(n)
+        // 숫자·기호는 빼고 비교: 시너지 "신속타격대" + 아래 단계 줄 "2" → "신속타격대2" 가 "신속타격대 왕관"과 2글자 차이로 잡혔음
+        let a = Array(n.filter { !$0.isASCII || $0.isLetter })
+        guard a.count >= 4 else { return nil }
         var best: (Int, (String, Entry))? = nil, tie = false
         for (key, v) in k where abs(key.count - a.count) <= 1 {
             let d = distance(a, Array(key))
@@ -203,6 +204,9 @@ enum AugmentOCR {
         let m2 = mergeTiers(m, [("대출 선지급", "골드", "C"), ("새 증강체", "실버", "B"), ("최고", "프리즘", "A")])
         assert(m2.contains("A 최고  # 프리즘 · OP.GG") && m2.contains("B 새 증강체  # 실버 · OP.GG") && m2.contains("S 대출 선지급  # 골드\n"), "자동 등급은 새 값으로")
         assert(parseTiers(m2)["최고"]?.tier == "A", "메모 붙은 줄도 읽힘")
+        let kw = keyed(["신속타격대 왕관": Entry(tier: "C", note: "")])
+        assert(match("신속타격대" + "2", in: kw) == nil, "시너지 + 단계 숫자를 왕관 증강으로 오인")
+        assert(match("신속타격대 왕괸", in: kw)?.0 == "신속타격대 왕관", "한 글자 틀린 증강은 그대로 맞춤")
         print("AugmentOCR.match self-test OK")
     }
 }
