@@ -169,13 +169,21 @@ struct TFTDeckPanel: View {
                     }
                 }
             } else {
-                HStack(alignment: .top, spacing: 10 * s) {
-                    ForEach(Array(boards.enumerated()), id: \.offset) { _, b in
-                        VStack(alignment: .leading, spacing: 3 * s) {
-                            Text(b.label).font(.system(size: 12 * s, weight: .bold)).foregroundStyle(b.current ? OV.teal : Self.sub)
-                            TFTBoard(units: b.units, cell: 19 * s)
+                // 레벨 탭 (본창과 같음): 누른 탭, 없으면 지금 레벨
+                let sel = boards.first { $0.label == model.deckBoardPick } ?? boards.first { $0.current } ?? boards[0]
+                VStack(alignment: .leading, spacing: 10 * s) {
+                    HStack(spacing: 4 * s) {
+                        ForEach(Array(boards.enumerated()), id: \.offset) { _, b in
+                            Button { model.deckBoardPick = b.label } label: {
+                                Text(b.label + (b.current ? " ●" : "")).font(.system(size: 12 * s, weight: .bold))
+                                    .padding(.horizontal, 8 * s).padding(.vertical, 4 * s)
+                                    .foregroundStyle(b.label == sel.label ? OV.teal : Self.sub)
+                                    .background(b.label == sel.label ? OV.teal.opacity(0.12) : OV.hex(0x1C1C1F), in: RoundedRectangle(cornerRadius: 4 * s))
+                            }.buttonStyle(.plain)
                         }
                     }
+                    if sel.units.isEmpty { Text("이 단계 배치 정보가 없어요").font(.system(size: 12 * s)).foregroundStyle(Self.sub) }
+                    else { TFTBoard(units: sel.units, cell: 44 * s) }
                 }
             }
             if pages > 1 {
