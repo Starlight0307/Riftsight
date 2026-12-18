@@ -400,7 +400,9 @@ struct TFTBoard: View {
     struct Unit { let key: String, x: Int, y: Int, items: [String], stars: Int; var icon: URL? = nil, cost: Int? = nil }
     // 시너지: 공식 자료는 numUnits, 웹 빌드업은 count·imageUrl. style 0 비활성·1 브론즈·2 실버·3 골드·4 이상 프리즘
     struct Trait { let key: String, count: Int, style: Int; var icon: URL? = nil }
-    typealias BuildUp = [Int: (units: [Unit], traits: [Trait])]
+    // 레벨마다 가장 많이 쓰인 배치(units·traits) + OP.GG 처럼 후보 여러 개(판 수·라운드 승률)
+    struct Variant { let units: [Unit]; let traits: [Trait]; let play: Int; let win: Int }
+    typealias BuildUp = [Int: (units: [Unit], traits: [Trait], variants: [Variant])]
 
     static func trait(_ t: [String: Any]) -> Trait? {
         guard let k = t["key"] as? String else { return nil }

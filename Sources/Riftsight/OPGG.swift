@@ -379,16 +379,19 @@ enum OPGG {
     static func parseBuildUp(_ html: String) -> TFTBoard.BuildUp {
         let text = unescape(html), r = resolver(text)
         guard let list = embedded(text, after: "\"buildUp\":") as? [[String: Any]] else { return [:] }
-        var best: [Int: (play: Int, stage: (units: [TFTBoard.Unit], traits: [TFTBoard.Trait]))] = [:]
+        var all: [Int: [TFTBoard.Variant]] = [:]
         for b in list {
             guard let l = b["level"] as? Int, var units = b["units"] as? [[String: Any]] else { continue }
             var tr = b["traits"] as? [[String: Any]] ?? []
             if units.first?["champion"] != nil { units = units.compactMap(r.unit); tr = tr.compactMap(r.trait) }  // 번호로 온 새 형식
-            let play = b["play"] as? Int ?? 0
-            let traits = tr.compactMap(TFTBoard.trait)
-            if play > best[l]?.play ?? -1 { best[l] = (play, (units.compactMap(TFTBoard.unit), traits)) }
+            all[l, default: []].append(.init(units: units.compactMap(TFTBoard.unit), traits: tr.compactMap(TFTBoard.trait),
+                                              play: b["play"] as? Int ?? 0, win: b["win"] as? Int ?? 0))
         }
-        return best.mapValues(\.stage)
+        // 판 수 많은 순 후보 3개까지, 대표는 가장 많이 쓰인 것
+        return all.mapValues { v in
+            let top = Array(v.sorted { $0.play > $1.play }.prefix(3))
+            return (top[0].units, top[0].traits, top)
+        }
     }
 
     // TFT 메타 덱 상위 5개
@@ -502,6 +505,7 @@ enum OPGG {
         assert(closestDecks(seen: [], decks: decks, name: { names[$0] }).lines.isEmpty)
         let page = #"x self.__next_f.push([1,"{\"buildUp\":[{\"level\":4,\"play\":5,\"units\":[{\"key\":\"A\",\"star\":2,\"cell\":{\"x\":1,\"y\":2},\"items\":[],\"name\":\"[괄호]\"}]},{\"level\":4,\"play\":9,\"units\":[{\"key\":\"B\",\"star\":1,\"cell\":{\"x\":3,\"y\":4},\"items\":[\"I\"]}],\"traits\":[{\"key\":\"T\",\"count\":3,\"style\":2}]}],\"x\":1}"])"#
         let bu = parseBuildUp(page)
+        assert(bu[4]?.variants.map(\.play) == [9, 5], "parseBuildUp 후보는 판 수 순")
         assert(bu.count == 1 && bu[4]?.units.first?.key == "B" && bu[4]?.units.first?.items == ["I"] && bu[4]?.units.first?.x == 3, "parseBuildUp")
         assert(bu[4]?.traits.first?.count == 3 && bu[4]?.traits.first?.style == 2, "parseBuildUp traits")
         let bu2 = parseBuildUp(#"{\"tables\":{\"champions\":[{\"key\":\"A\"},{\"key\":\"B\"}],\"items\":[{\"key\":\"I\"}],\"traits\":[{\"key\":\"T\"}]},\"buildUp\":[{\"level\":5,\"play\":3,\"units\":[{\"champion\":1,\"items\":[0],\"star\":2,\"cell\":{\"x\":2,\"y\":3}}],\"traits\":[{\"count\":2,\"style\":1,\"trait\":0}]}]}"#)

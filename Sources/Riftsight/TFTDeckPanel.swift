@@ -174,7 +174,7 @@ struct TFTDeckPanel: View {
     }
 
     // 레벨별 배치: 덱 창에 늘 보임 (펼치지 않아도). 탭은 본창과 같고, 누른 탭이 없으면 지금 레벨
-    @ViewBuilder func levelBoards(_ boards: [(label: String, units: [TFTBoard.Unit], current: Bool)]) -> some View {
+    @ViewBuilder func levelBoards(_ boards: [(label: String, units: [TFTBoard.Unit], current: Bool, variants: [TFTBoard.Variant])]) -> some View {
         if !boards.isEmpty {
                 // 레벨 탭 (본창과 같음): 누른 탭, 없으면 지금 레벨
                 let sel = boards.first { $0.label == model.deckBoardPick } ?? boards.first { $0.current } ?? boards[0]
@@ -189,11 +189,36 @@ struct TFTDeckPanel: View {
                             }.buttonStyle(.plain)
                         }
                     }
-                    if sel.units.isEmpty { Text("이 단계 배치 정보가 없어요").font(.system(size: 12 * s)).foregroundStyle(Self.sub) }
-                    else { TFTBoard(units: sel.units, cell: 34 * s) }
+                    // OP.GG 처럼 이 레벨의 후보 배치들: 판 수·라운드 승률, 눌러 바꿈
+                    let vi = min(model.deckVariant, max(sel.variants.count - 1, 0))
+                    if sel.variants.count > 1 {
+                        HStack(spacing: 4 * s) {
+                            ForEach(Array(sel.variants.enumerated()), id: \.offset) { i, v in
+                                Button { model.deckVariant = i } label: {
+                                    VStack(spacing: 1 * s) {
+                                        Text("\(i + 1)안 · \(v.play)판").font(.system(size: 11 * s, weight: .bold))
+                                        Text(v.play > 0 ? String(format: "승률 %.1f%%", Double(v.win) / Double(v.play) * 100) : "-")
+                                            .font(.system(size: 10 * s, weight: .semibold)).foregroundStyle(winColor(v))
+                                    }
+                                    .padding(.horizontal, 8 * s).padding(.vertical, 3 * s)
+                                    .foregroundStyle(i == vi ? .white : Self.sub)
+                                    .background(i == vi ? OV.hex(0x006AFD).opacity(0.35) : OV.hex(0x1C1C1F), in: RoundedRectangle(cornerRadius: 4 * s))
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    let units = sel.variants.isEmpty ? sel.units : sel.variants[vi].units
+                    if units.isEmpty { Text("이 단계 배치 정보가 없어요").font(.system(size: 12 * s)).foregroundStyle(Self.sub) }
+                    else { TFTBoard(units: units, cell: 34 * s) }
                 }
             .padding(.top, 12 * s)
         }
+    }
+
+    // 라운드 승률 색: 60%↑ 초록, 50%↑ 노랑, 그 아래 주황
+    func winColor(_ v: TFTBoard.Variant) -> Color {
+        let r = v.play > 0 ? Double(v.win) / Double(v.play) : 0
+        return r >= 0.6 ? .green : r >= 0.5 ? .yellow : .orange
     }
 
     // 스위치: 트랙 32×12 #31313C, 손잡이 16 (꺼짐 #515163, 켜짐 오른쪽 16px·강조색)

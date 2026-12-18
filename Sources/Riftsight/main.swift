@@ -48,11 +48,12 @@ if CommandLine.arguments.contains("--selftest") {
         pinnedDeck = d["id"] as? String
         deckListOpen = false
         tftDeck = ((d["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", "final", TFTBoard.units(d, stage: "final"),
-                   TFTBoard.traits(d, stage: "final"), d, [("최종", TFTBoard.units(d, stage: "final"), true)])
+                   TFTBoard.traits(d, stage: "final"), d, [("최종", TFTBoard.units(d, stage: "final"), true, [])])
     }
     // 시너지 창(그림·색으로 보임): 화면에서 읽은 내 시너지와 가까운 덱. nil 이면 글줄(model.lines)로 보임
     @Published var synergy: (mine: [(key: String, count: Int)], near: [(deck: [String: Any], hit: Int, total: Int)])?
-    @Published var deckBoardPick: String?  // 덱 창 레벨 탭에서 누른 것 (nil = 지금 레벨)
+    @Published var deckBoardPick: String? { didSet { deckVariant = 0 } }
+    @Published var deckVariant = 0  // 레벨 안 후보 (0 = 가장 많이 쓰인 배치)  // 덱 창 레벨 탭에서 누른 것 (nil = 지금 레벨)
     @Published var deckList: [[String: Any]] = []  // 덱 정보 창 이름을 누르면 펼치는 메타 덱 목록
     @Published var pinnedDeck: String?     // 눌러 고른 덱 id, nil 이면 자동(가까운 덱·1위 덱)
     // 자동으로 고른 덱 id. 화면 글자 인식이 흔들려 가까운 덱이 잠깐 바뀌어도 그대로 두고,
@@ -68,7 +69,7 @@ if CommandLine.arguments.contains("--selftest") {
     }
     @Published var shop: [TFTShop.Card] = []  // TFT 상점 카드 표시 (덱 챔피언·시너지)
     // boards: 초반·중반·후반 배치 (current = 지금 레벨에 가장 가까운 것)
-    @Published var tftDeck: (name: String, stage: String, units: [TFTBoard.Unit], traits: [TFTBoard.Trait], deck: [String: Any], boards: [(label: String, units: [TFTBoard.Unit], current: Bool)])?  // TFT 덱 정보 창 배치도
+    @Published var tftDeck: (name: String, stage: String, units: [TFTBoard.Unit], traits: [TFTBoard.Trait], deck: [String: Any], boards: [(label: String, units: [TFTBoard.Unit], current: Bool, variants: [TFTBoard.Variant])])?  // TFT 덱 정보 창 배치도
 }
 
 // 설정 화면(SettingsView)과 오버레이가 함께 쓰는 값. UserDefaults 에 저장돼 다시 켜도 유지
@@ -350,8 +351,9 @@ enum Pref {
                     let level = (g?.all["activePlayer"] as? [String: Any])?["level"] as? Int ?? seenLevel
                     let stage = TFTBoard.stage(forLevel: level, buildUp: bu)
                     // 본창처럼 레벨마다 배치 탭 (current = 지금 레벨 단계). 빌드업이 없으면 최종 덱 하나
-                    let boards = bu.isEmpty ? [("최종", TFTBoard.units(deck, stage: "final"), true)]
-                        : bu.keys.sorted().map { l in ("Lv.\(l)", TFTBoard.units(deck, stage: "\(l)", buildUp: bu), "\(l)" == stage) }
+                    let boards: [(label: String, units: [TFTBoard.Unit], current: Bool, variants: [TFTBoard.Variant])] = bu.isEmpty
+                        ? [("최종", TFTBoard.units(deck, stage: "final"), true, [])]
+                        : bu.keys.sorted().map { l in ("Lv.\(l)", TFTBoard.units(deck, stage: "\(l)", buildUp: bu), "\(l)" == stage, bu[l]?.variants ?? []) }
                     // 이 갱신 도중에 다른 덱을 눌렀으면 예전 덱으로 덮지 않음
                     if let p = model.pinnedDeck, p != deck["id"] as? String { return }
                     model.tftDeck = ((deck["name"] as? [String: Any])?["ko_KR"] as? String ?? "?", stage, TFTBoard.units(deck, stage: stage, buildUp: bu), TFTBoard.traits(deck, stage: stage, buildUp: bu), deck, boards)
