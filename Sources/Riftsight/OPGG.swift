@@ -189,10 +189,18 @@ enum OPGG {
         let html = (try? await URLSession.shared.data(for: req)).flatMap { String(data: $0.0, encoding: .utf8) } ?? ""
         let grades = parseAugmentGrades(html)
         var seen = Set<String>()  // 같은 이름이 여러 번 나옴
-        return rows.compactMap { r in
+        var out: [(name: String, rarity: String, grade: String)] = rows.compactMap { r in
             guard let n = r[ni] as? String, seen.insert(n).inserted else { return nil }
             return (n, ko[r[ti] as? String ?? ""] ?? "", grades[r[ai] as? String ?? ""] ?? "")
         }
+        // 공식 MCP 목록에 빠진 증강체(보석 연꽃·블라인드 박스 등 15개)는 웹 등급 키로 Community Dragon 한글 이름을 찾아 넣음
+        let known = Set(rows.compactMap { $0[ai] as? String })
+        await DDragon.shared.loadTFT()
+        let cd = await DDragon.shared.tftItems
+        for (k, g) in grades.sorted(by: { $0.key < $1.key }) where !known.contains(k) {
+            if let n = cd[k]?.name, seen.insert(n).inserted { out.append((n, "희귀도 모름", g)) }
+        }
+        return out
     }
 
     // 페이지 스크립트 안 {"key":"DA_..","opTier":"A"} → [apiName: 등급]
