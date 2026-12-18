@@ -475,7 +475,7 @@ struct TFTBoard: View {
                 HStack(spacing: gap) {
                     ForEach(1...7, id: \.self) { x in slot(units.first { $0.x == x && $0.y == y }) }
                 }
-                .padding(.leading, y % 2 == 1 ? (cell + gap) / 2 : 0)
+                .padding(.leading, y % 2 == 1 ? (cell * Self.hexW + gap) / 2 : 0)
                 .frame(height: rowH, alignment: .top)
             }
         }
@@ -501,8 +501,9 @@ struct TFTBoard: View {
                 }.offset(y: cell * 0.2).opacity(u.items.isEmpty ? 0.6 : 1)
             }
         }
-        .frame(width: cell, height: cell)
+        .frame(width: cell * Self.hexW, height: cell)
     }
+    static let hexW = 3.squareRoot() / 2  // 정육각형 폭/높이
 }
 
 // 시너지 줄: 단계 색 육각형 안에 아이콘 + 개수 (names 면 이름도)
@@ -553,11 +554,13 @@ struct DeckBadges: View {
 
 struct Hex: Shape {
     func path(in r: CGRect) -> Path {
-        let w = r.width, h = r.height
+        // 칸 비율과 상관없이 정육각형(폭 = 높이 × √3/2)을 가운데에 — 늘이면 찌그러져 보임
+        let h = min(r.height, r.width * 2 / 3.squareRoot()), w = h * 3.squareRoot() / 2
+        let x0 = r.midX - w / 2, y0 = r.midY - h / 2
         return Path { p in
-            p.move(to: CGPoint(x: w / 2, y: 0))
-            p.addLine(to: CGPoint(x: w, y: h * 0.25)); p.addLine(to: CGPoint(x: w, y: h * 0.75))
-            p.addLine(to: CGPoint(x: w / 2, y: h)); p.addLine(to: CGPoint(x: 0, y: h * 0.75)); p.addLine(to: CGPoint(x: 0, y: h * 0.25))
+            p.move(to: CGPoint(x: x0 + w / 2, y: y0))
+            p.addLine(to: CGPoint(x: x0 + w, y: y0 + h * 0.25)); p.addLine(to: CGPoint(x: x0 + w, y: y0 + h * 0.75))
+            p.addLine(to: CGPoint(x: x0 + w / 2, y: y0 + h)); p.addLine(to: CGPoint(x: x0, y: y0 + h * 0.75)); p.addLine(to: CGPoint(x: x0, y: y0 + h * 0.25))
             p.closeSubpath()
         }
     }
