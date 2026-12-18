@@ -107,7 +107,8 @@ import Foundation
 
     // 원본이 24MB 라 하루 한 번만 받아 Application Support 에 캐시
     func loadTFT() async {
-        guard tftIcons.isEmpty else { return }
+        // CDragon 은 받았는데 OP.GG 페이지만 실패했으면 그 부분만 다시 (안 그러면 상점 이름을 끝까지 못 맞춤)
+        if !tftIcons.isEmpty { if tftChampTraits.isEmpty { var icons = tftIcons; await loadOPGGTables(into: &icons); tftIcons = icons; objectWillChange.send() }; return }
         let cache = AugmentOCR.tftFile.deletingLastPathComponent().appendingPathComponent("cdragon_tft_ko.json")
         let age = (try? cache.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { -$0.timeIntervalSinceNow } ?? .infinity
         var data = try? Data(contentsOf: cache)
@@ -142,8 +143,15 @@ import Foundation
                 tftChamps[k] = c
             }
         }
-        // CDragon 에 아직 없는 새 시즌 키(예: DA_Annie19)는 OP.GG 페이지로 채운다. 스킬 카드(tftChamps)는 CDragon 이 올라와야 나옴
+        await loadOPGGTables(into: &out)
+        tftIcons = out
+        objectWillChange.send()
+    }
+
+    // CDragon 에 아직 없는 새 시즌 키(예: DA_Annie19)는 OP.GG 페이지로 채운다. 스킬 카드(tftChamps)는 CDragon 이 올라와야 나옴
+    private func loadOPGGTables(into out: inout [String: URL]) async {
         let page = await OPGG.compsPage()
+        champByName = [:]
         for (k, t) in OPGG.parseTraitTable(page) {
             tftTraitLevels[k] = t.levels
             for c in t.champions { tftChampTraits[c, default: []].append(k) }
@@ -155,8 +163,6 @@ import Foundation
             default: tftItems[k] = (m.name, m.image)
             }
         }
-        tftIcons = out
-        objectWillChange.send()
     }
 
     private func get(_ url: String) async -> Any? {

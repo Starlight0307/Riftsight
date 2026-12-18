@@ -42,13 +42,13 @@ enum AugmentOCR {
     static func norm(_ s: String) -> String { s.filter { !$0.isWhitespace } }
 
     // OCR 한 줄을 등급표 이름과 맞춘다: 공백 무시 후 같거나, 3글자 이상 이름이 줄에 들어 있으면
-    static func match(_ line: String, in k: Keyed) -> (String, Entry)? {
+    static func match(_ line: String, in k: Keyed, fuzzy allowFuzzy: Bool = true) -> (String, Entry)? {
         let n = norm(line)
         if let hit = k[n] { return hit }
         if let hit = k.filter({ $0.key.count >= 3 && n.contains($0.key) }).max(by: { $0.key.count < $1.key.count }) { return hit.value }
         // 긴 이름은 카드에서 두 줄로 나뉘어 읽히므로 첫 줄(6글자 이상, "업그레이드" 같은 둘째 줄은 거름)이 이름 앞부분이면 인정
         if n.count >= 6, let hit = k.filter({ $0.key.hasPrefix(n) }).min(by: { $0.key.count < $1.key.count }) { return hit.value }
-        return fuzzy(n, in: k)
+        return allowFuzzy ? fuzzy(n, in: k) : nil
     }
 
     // 글자 하나를 잘못 읽은 경우(받침·비슷한 모양): 4~6글자는 1글자, 7글자 이상은 2글자까지 틀려도 인정.
@@ -96,7 +96,8 @@ enum AugmentOCR {
             // 두 줄로 나뉜 이름: 바로 아래 줄(가운데가 맞고 한 줄 높이 안쪽)과 이어서 다시 맞춰 본다
             if let below = lines.first(where: { $0.1 != box && abs($0.1.midX - box.midX) < box.width / 2
                 && box.minY - $0.1.maxY >= -box.height / 4 && box.minY - $0.1.maxY < box.height * 1.5 }) {
-                add(match(text + below.0, in: table), box.union(below.1))
+                // 이어 붙인 두 줄엔 글자 틀림 보정을 안 씀: 상점 카드 "스타 제조기" + "자야" 가 "스타 제조기 왕관"과 2글자 차이로 잡혔음
+                add(match(text + below.0, in: table, fuzzy: false), box.union(below.1))
             }
         }
         return out
@@ -207,6 +208,9 @@ enum AugmentOCR {
         let kw = keyed(["신속타격대 왕관": Entry(tier: "C", note: "")])
         assert(match("신속타격대" + "2", in: kw) == nil, "시너지 + 단계 숫자를 왕관 증강으로 오인")
         assert(match("신속타격대 왕괸", in: kw)?.0 == "신속타격대 왕관", "한 글자 틀린 증강은 그대로 맞춤")
+        let kj = keyed(["스타 제조기 왕관": Entry(tier: "C", note: ""), "대출 선지급": Entry(tier: "A", note: "")])
+        assert(hits(kj, [("스타 제조기", CGRect(x: 0.5, y: 0.1, width: 0.05, height: 0.01)), ("자야", CGRect(x: 0.5, y: 0.085, width: 0.02, height: 0.01))]).isEmpty,
+               "상점 카드 시너지 + 챔피언 이름을 왕관 증강으로 오인")
         print("AugmentOCR.match self-test OK")
     }
 }

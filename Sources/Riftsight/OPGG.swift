@@ -284,12 +284,8 @@ enum OPGG {
     static func rawMetaDecks() async -> [[String: Any]] {
         // OP.GG 앱 홈과 같은 조건: 한국·전체 티어·최근 72시간 (앱은 tft-api v4/decks?region=kr&window=72).
         // 웹 기본값(전 지역·플래티넘+)은 OP 등급이 거의 안 나와 앱과 달랐음
-        var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps?region=kr&tier=all")!)
-        req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
-        if let (d, _) = try? await URLSession.shared.data(for: req), let html = String(data: d, encoding: .utf8) {
-            let web = parseWebComps(html)
-            if !web.isEmpty { return web }
-        }
+        let web = parseWebComps(await compsPage())
+        if !web.isEmpty { return web }
         guard let text = await call("tft_list_meta_decks", [:]),
               let j = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { return [] }
         return j["data"] as? [[String: Any]] ?? []
@@ -318,9 +314,10 @@ enum OPGG {
         if let hit = buildUpCache[deckId] { return hit }
         var req = URLRequest(url: URL(string: "https://op.gg/ko/tft/meta-trends/comps/\(deckId)")!)
         req.setValue("Mozilla/5.0 (Macintosh)", forHTTPHeaderField: "User-Agent")
-        guard let (d, _) = try? await URLSession.shared.data(for: req), let html = String(data: d, encoding: .utf8) else { return [:] }
+        guard let (d, r) = try? await URLSession.shared.data(for: req), let html = String(data: d, encoding: .utf8) else { return [:] }
         let b = parseBuildUp(html)
-        if !b.isEmpty { buildUpCache[deckId] = b }
+        // 페이지는 받았는데 배치 자료가 없으면 빈 값도 저장 (안 그러면 1.5초마다 페이지를 통째로 다시 받음)
+        if !b.isEmpty || (r as? HTTPURLResponse)?.statusCode == 200 { buildUpCache[deckId] = b }
         return b
     }
 
@@ -395,8 +392,7 @@ enum OPGG {
     }
 
     // TFT 메타 덱 상위 5개
-    static func metaDecks() async -> [String] {
-        let decks = await rawMetaDecks()
+    static func metaDecks(_ decks: [[String: Any]]) -> [String] {
         if decks.isEmpty { return ["OP.GG 메타 덱을 불러오지 못했어요"] }
         return ["메타 덱 (OP.GG)"] + decks.prefix(5).map { d in
             let name = (d["name"] as? [String: Any])?["ko_KR"] as? String ?? "?"

@@ -317,11 +317,15 @@ enum Pref {
         if isTFT {
             do {
                 if Date().timeIntervalSince(decksAt) > 3600 { decks = nil; rawDecks = nil; model.deckList = []; decksAt = Date() }
-                if decks == nil { decks = await OPGG.metaDecks() }
                 model.card = nil
                 model.info = []
                 model.gold = nil
-                if rawDecks == nil { rawDecks = await OPGG.rawMetaDecks(); await DDragon.shared.loadTFT() }
+                if rawDecks == nil {
+                    rawDecks = await OPGG.rawMetaDecks()
+                    if rawDecks?.isEmpty != false { decksAt = Date() - 3540 }  // 못 받았으면 한 시간 대신 1분 뒤 다시
+                    await DDragon.shared.loadTFT()
+                }
+                if decks == nil { decks = OPGG.metaDecks(rawDecks ?? []) }
                 // 화면 한 번 읽어 증강체와 왼쪽 시너지 목록을 함께 찾는다
                 let lines = scanAugments ? await AugmentOCR.read(excluding: CGWindowID(window.windowNumber)) : []
                 let dd = DDragon.shared, names = dd.tftNames
@@ -349,8 +353,7 @@ enum Pref {
                     ?? rawDecks?.first {
                     let bu = await OPGG.buildUp(deckId: deck["id"] as? String ?? "")
                     // 단독 TFT 앱은 레벨을 안 알려 주므로 화면 왼쪽 아래 "7레벨" 글자에서 읽는다
-                    let seenLevel = lines.lazy.filter { $0.0.hasSuffix("레벨") }.compactMap { l in Int(l.0.replacingOccurrences(of: " ", with: "").dropLast(2)) }.first { (1...10).contains($0) }
-                    let level = (g?.all["activePlayer"] as? [String: Any])?["level"] as? Int ?? seenLevel
+                    let level = (g?.all["activePlayer"] as? [String: Any])?["level"] as? Int ?? lvNow
                     let stage = TFTBoard.stage(forLevel: level, buildUp: bu)
                     // 본창처럼 레벨마다 배치 탭 (current = 지금 레벨 단계). 빌드업이 없으면 최종 덱 하나
                     let boards: [(label: String, units: [TFTBoard.Unit], current: Bool, variants: [TFTBoard.Variant])] = bu.isEmpty
@@ -463,7 +466,7 @@ enum Pref {
         let k = key + pos
         if let hit = buildCache[k] { return hit }
         let b = await OPGG.build(key: key, name: name, position: pos)
-        buildCache[k] = b
+        if b.data != nil { buildCache[k] = b }  // 실패는 저장 안 함 → 다음 갱신에 다시 받음
         return b
     }
 }
