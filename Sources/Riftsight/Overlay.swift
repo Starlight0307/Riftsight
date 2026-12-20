@@ -31,6 +31,10 @@ struct OverlayView: View {
                 let rank = { (t: String) in AugmentOCR.order.firstIndex(of: t) ?? 99 }
                 let best = model.augments.filter { rank($0.tier) <= 2 }.min { rank($0.tier) < rank($1.tier) }
                 ShopMarks(cards: model.shop, size: geo.size)
+                if let c = model.card, let o = (c.data["skills"] as? [String: Any])?["order"] as? [String],
+                   let next = League.nextSkill(level: c.level, spent: c.spent, order: o) {
+                    SkillMark(next: next, size: geo.size)
+                }
                 ForEach(model.augments) { a in
                     AugmentBand(hit: a, recommended: a.id == best?.id, scale: scale, width: geo.size.height * 0.278)  // OP.GG 카드 폭 292 ÷ 게임 높이 1050
                         // shortcut: 카드 위치는 이름 줄에서 화면 높이 비율로 추정(롤 증강체 카드 기준, 3440×1440 에서 잼), TFT 카드는 어긋날 수 있음
@@ -52,7 +56,7 @@ struct PanelsView: View {
     @AppStorage("scale") var scale = 1.0
     @AppStorage("overlaySettingsOpen") var settingsOpen = false
 
-    static let kinds = ["build", "gold", "info", "tft", "lines", "settings", "skill"]
+    static let kinds = ["build", "gold", "info", "tft", "lines", "settings"]
 
     var body: some View {
         Group {
@@ -68,11 +72,6 @@ struct PanelsView: View {
             if settingsOpen { Panel(title: "오버레이 설정", scale: scale, opacity: opacity, kind: kind) { OverlaySettings(scale: scale) } }
         case "build":
             if let c = model.card { Panel(title: "추천 빌드", scale: scale, opacity: opacity, kind: kind, width: 256) { BuildPanel(info: c, scale: scale) } }
-        case "skill":
-            if let c = model.card, let o = (c.data["skills"] as? [String: Any])?["order"] as? [String],
-               let next = League.nextSkill(level: c.level, spent: c.spent, order: o) {
-                Panel(title: "", scale: scale, opacity: opacity, kind: kind, width: 180) { SkillHint(next: next, level: c.level, after: Array(o.dropFirst(c.spent + 1).prefix(3)), scale: scale) }
-            }
         case "gold":
             if model.card != nil, let g = model.gold { Panel(title: "골드 비교", scale: scale, opacity: opacity, kind: kind, width: 264) { GoldPanel(gold: g, scale: scale) } }
         case "info":
@@ -303,21 +302,18 @@ struct BuildPanel: View {
     }
 }
 
-// 레벨업해서 남은 스킬 포인트가 있을 때만: 지금 올릴 스킬 크게, 그다음 몇 개 작게
-struct SkillHint: View {
-    let next: String, level: Int, after: [String]
-    var scale: Double = 1
-    var s: CGFloat { CGFloat(scale) }
+// 롤 HUD 의 스킬 올리기(▲) 버튼 중 OP.GG 순서상 지금 올릴 것에 테두리
+// shortcut: 전체 화면 2056×1329·HUD 크기 100% 에서 잰 화면 높이 비율, 창 모드나 HUD 크기를 바꾸면 어긋남 — 그때 게임 창 frame·GlobalScale 반영
+struct SkillMark: View {
+    let next: String
+    let size: CGSize
 
     var body: some View {
-        HStack(spacing: 10 * s) {
-            Text(next).font(.system(size: 22 * s, weight: .heavy)).frame(width: 38 * s, height: 38 * s)
-                .background(next == "R" ? OV.teal : OV.blue, in: RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 3 * s) {
-                Text("Lv \(level) · \(next) 올리기").font(.system(size: 12 * s, weight: .bold))
-                if !after.isEmpty { Text("다음 " + after.joined(separator: " › ")).font(.system(size: 10 * s)).foregroundStyle(OV.sub) }
-            }
-        }
+        let h = size.height, i = CGFloat(["Q", "W", "E", "R"].firstIndex(of: next) ?? 0), side = h * 0.05
+        RoundedRectangle(cornerRadius: 4).stroke(OV.teal, lineWidth: 3)
+            .shadow(color: OV.teal, radius: 6)
+            .frame(width: side, height: side)
+            .position(x: size.width / 2 + (-0.187 + 0.0613 * i) * h, y: h * (1 - 0.1475))
     }
 }
 

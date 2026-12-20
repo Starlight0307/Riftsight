@@ -196,15 +196,13 @@ enum Pref {
     }
 
     // OP.GG 처럼 화면 왼쪽 위 24px 여백부터 세로로 쌓는 순서
-    static let stack = ["build", "gold", "info", "tft", "lines", "settings", "skill"]
+    static let stack = ["build", "gold", "info", "tft", "lines", "settings"]
 
     // 정보 창 왼쪽 위 위치 (저장값, 없으면 위 순서대로 앞 창들 아래에 12px 간격)
     func topLeft(_ kind: String) -> CGPoint {
         let d = UserDefaults.standard
         if d.object(forKey: "panel.\(kind).x") != nil { return CGPoint(x: d.double(forKey: "panel.\(kind).x"), y: d.double(forKey: "panel.\(kind).y")) }
         let f = NSScreen.screens.first?.frame ?? .zero
-        // 스킬 안내는 OP.GG 처럼 화면 아래 가운데, 스킬 바 위
-        if kind == "skill" { return CGPoint(x: f.midX - 90, y: f.minY + f.height * 0.28) }
         var y = f.maxY - 24
         for k in Self.stack.prefix(while: { $0 != kind }) where d.object(forKey: "panel.\(k).x") == nil {
             if let h = panels[k]?.frame.height, h > 4 { y -= h + 12 }  // 내용 없는 창(높이 0)은 건너뜀
