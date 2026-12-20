@@ -196,13 +196,15 @@ enum Pref {
     }
 
     // OP.GG 처럼 화면 왼쪽 위 24px 여백부터 세로로 쌓는 순서
-    static let stack = ["build", "gold", "info", "tft", "lines", "settings"]
+    static let stack = ["build", "gold", "info", "tft", "lines", "settings", "skill"]
 
     // 정보 창 왼쪽 위 위치 (저장값, 없으면 위 순서대로 앞 창들 아래에 12px 간격)
     func topLeft(_ kind: String) -> CGPoint {
         let d = UserDefaults.standard
         if d.object(forKey: "panel.\(kind).x") != nil { return CGPoint(x: d.double(forKey: "panel.\(kind).x"), y: d.double(forKey: "panel.\(kind).y")) }
         let f = NSScreen.screens.first?.frame ?? .zero
+        // 스킬 안내는 OP.GG 처럼 화면 아래 가운데, 스킬 바 위
+        if kind == "skill" { return CGPoint(x: f.midX - 90, y: f.minY + f.height * 0.28) }
         var y = f.maxY - 24
         for k in Self.stack.prefix(while: { $0 != kind }) where d.object(forKey: "panel.\(k).x") == nil {
             if let h = panels[k]?.frame.height, h > 4 { y -= h + 12 }  // 내용 없는 창(높이 0)은 건너뜀
@@ -384,7 +386,8 @@ enum Pref {
                 let b = await build(g.key, g.name, g.position)
                 model.lines = b.lines
             model.synergy = nil
-                model.card = b.data.map { .init(key: g.key, name: g.name, position: g.position, data: $0) }
+                let sp = League.skillPoints(g.all)
+                model.card = b.data.map { .init(key: g.key, name: g.name, position: g.position, data: $0, level: sp.level, spent: sp.spent) }
                 let dd = DDragon.shared
                 (model.gold, model.info) = League.info(g.all, item: { dd.itemInfo[$0] }, champ: { dd.champInfo[$0] })
                 // 소환사의 협곡(CLASSIC)엔 증강체가 없으니 화면 읽기는 그 밖의 모드(무작위 총력전 등)에서만

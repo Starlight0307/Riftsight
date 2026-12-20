@@ -191,7 +191,26 @@ enum League {
         return rec.reversed()
     }
 
+    // 내 레벨과 Q·W·E·R 에 찍은 점수 합 (레벨 > 합이면 올릴 스킬 포인트가 남은 것)
+    static func skillPoints(_ all: [String: Any]) -> (level: Int, spent: Int) {
+        let me = all["activePlayer"] as? [String: Any] ?? [:]
+        let ab = me["abilities"] as? [String: Any] ?? [:]
+        let spent = ["Q", "W", "E", "R"].reduce(0) { $0 + ((ab[$1] as? [String: Any])?["abilityLevel"] as? Int ?? 0) }
+        return (me["level"] as? Int ?? 0, spent)
+    }
+
+    // 다음에 올릴 스킬: OP.GG 순서에서 이미 찍은 점수 다음 칸. 남은 포인트가 없으면 nil
+    // shortcut: 1레벨부터 R 이 있는 챔피언(제이스·엘리스·니달리·크산테 등)은 순서가 한 칸 어긋날 수 있음, 실게임에서 틀리면 보정
+    static func nextSkill(level: Int, spent: Int, order: [String]) -> String? {
+        level > spent && spent < order.count ? order[spent] : nil
+    }
+
     static func selfTest() {
+        let sp = skillPoints(["activePlayer": ["level": 3, "abilities": ["Q": ["abilityLevel": 1], "W": ["abilityLevel": 1], "E": ["abilityLevel": 0], "R": ["abilityLevel": 0], "Passive": [:]]]])
+        assert(sp == (3, 2), "\(sp)")
+        assert(nextSkill(level: 3, spent: 2, order: ["Q", "W", "E", "Q"]) == "E")
+        assert(nextSkill(level: 3, spent: 3, order: ["Q", "W", "E", "Q"]) == nil, "다 찍음")
+        assert(nextSkill(level: 18, spent: 4, order: ["Q", "W", "E", "Q"]) == nil, "순서 밖")
         assert(arrange([4, 14], current: [14, 4]) == [14, 4], "flash on F")
         assert(arrange([4, 14], current: [4, 7]) == [4, 14], "flash already on D")
         assert(arrange([6, 14], current: [7, 4]) == [6, 14], "no flash recommended")

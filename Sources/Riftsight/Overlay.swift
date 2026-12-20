@@ -52,7 +52,7 @@ struct PanelsView: View {
     @AppStorage("scale") var scale = 1.0
     @AppStorage("overlaySettingsOpen") var settingsOpen = false
 
-    static let kinds = ["build", "gold", "info", "tft", "lines", "settings"]
+    static let kinds = ["build", "gold", "info", "tft", "lines", "settings", "skill"]
 
     var body: some View {
         Group {
@@ -68,6 +68,11 @@ struct PanelsView: View {
             if settingsOpen { Panel(title: "오버레이 설정", scale: scale, opacity: opacity, kind: kind) { OverlaySettings(scale: scale) } }
         case "build":
             if let c = model.card { Panel(title: "추천 빌드", scale: scale, opacity: opacity, kind: kind, width: 256) { BuildPanel(info: c, scale: scale) } }
+        case "skill":
+            if let c = model.card, let o = (c.data["skills"] as? [String: Any])?["order"] as? [String],
+               let next = League.nextSkill(level: c.level, spent: c.spent, order: o) {
+                Panel(title: "", scale: scale, opacity: opacity, kind: kind, width: 180) { SkillHint(next: next, level: c.level, after: Array(o.dropFirst(c.spent + 1).prefix(3)), scale: scale) }
+            }
         case "gold":
             if model.card != nil, let g = model.gold { Panel(title: "골드 비교", scale: scale, opacity: opacity, kind: kind, width: 264) { GoldPanel(gold: g, scale: scale) } }
         case "info":
@@ -203,7 +208,7 @@ struct Chip: View {
 }
 
 struct BuildPanel: View {
-    struct Info { let key: String, name: String, position: String, data: [String: Any] }
+    struct Info { let key: String, name: String, position: String, data: [String: Any]; var level = 0, spent = 0 }
     let info: Info
     var scale: Double = 1
     @ObservedObject private var dd = DDragon.shared
@@ -276,9 +281,11 @@ struct BuildPanel: View {
                 let master = (d["skill_masteries"] as? [String: Any])?["ids"] as? [String] ?? []
                 Box(title: "스킬", scale: scale, trailing: master.isEmpty ? nil : master.joined(separator: " › ")) {
                     HStack(spacing: 2 * s) {
-                        ForEach(Array(o.prefix(15).enumerated()), id: \.offset) { _, k in
+                        ForEach(Array(o.prefix(15).enumerated()), id: \.offset) { i, k in
                             Text(k).font(.system(size: 9 * s, weight: .bold)).frame(width: 15 * s, height: 15 * s)
                                 .background(k == "R" ? OV.teal.opacity(0.8) : OV.box, in: RoundedRectangle(cornerRadius: 3))
+                                .opacity(i < info.spent ? 0.35 : 1)  // 이미 찍은 칸은 흐리게
+                                .overlay(RoundedRectangle(cornerRadius: 3).stroke(i == info.spent && info.level > info.spent ? OV.gold : .clear, lineWidth: 1.5))
                         }
                     }
                 }
@@ -291,6 +298,24 @@ struct BuildPanel: View {
             ForEach(Array(names.enumerated()), id: \.offset) { i, n in
                 if i > 0 && arrows { Text("▸").font(.system(size: 9 * s)).foregroundStyle(OV.teal) }
                 Icon(url: dd.item(n), size: size * s)
+            }
+        }
+    }
+}
+
+// 레벨업해서 남은 스킬 포인트가 있을 때만: 지금 올릴 스킬 크게, 그다음 몇 개 작게
+struct SkillHint: View {
+    let next: String, level: Int, after: [String]
+    var scale: Double = 1
+    var s: CGFloat { CGFloat(scale) }
+
+    var body: some View {
+        HStack(spacing: 10 * s) {
+            Text(next).font(.system(size: 22 * s, weight: .heavy)).frame(width: 38 * s, height: 38 * s)
+                .background(next == "R" ? OV.teal : OV.blue, in: RoundedRectangle(cornerRadius: 6))
+            VStack(alignment: .leading, spacing: 3 * s) {
+                Text("Lv \(level) · \(next) 올리기").font(.system(size: 12 * s, weight: .bold))
+                if !after.isEmpty { Text("다음 " + after.joined(separator: " › ")).font(.system(size: 10 * s)).foregroundStyle(OV.sub) }
             }
         }
     }
